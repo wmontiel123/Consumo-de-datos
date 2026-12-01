@@ -4953,8 +4953,7 @@ async function actualizarEstados() {
 //   • Para cada número del archivo, toma el registro con fecha más alta.
 //   • Si ese registro es Personal + observacion "backup" → desactivado.
 //   • Si consumo_mb = 0 → sin_consumo; sino → activo.
-// Números de la misma telefonía que existen en la BD pero NO en el
-// archivo → desactivado (líneas que se dieron de baja).
+// Las líneas que no vienen en el archivo conservan su estado.
 // ══════════════════════════════════════════════════════════════════
 async function recalcularEstadosPostImport(filas) {
     if (!filas.length) return;
@@ -4990,27 +4989,8 @@ async function recalcularEstadosPostImport(filas) {
     for (const [i, info] of maxPorImei)
         estadoImei.set(i, info.isBackup ? 'desactivado' : info.mb === 0 ? 'sin_consumo' : 'activo');
 
-    // 3. Números de la misma telefonía en la BD que NO están en el archivo → desactivado
-    if (telefonia && telefonia !== 'Desconocida') {
-        const PAGE = 1000;
-        let from = 0;
-        while (true) {
-            const { data, error } = await window.clienteSupabase
-                .from('consumo_sim')
-                .select('numero,imei')
-                .eq('telefonia', telefonia)
-                .range(from, from + PAGE - 1);
-            if (error || !data?.length) break;
-            data.forEach(r => {
-                const n = String(r.numero || '').trim();
-                const i = claveIccid(r.imei);
-                if (n && !estadoNum.has(n))  estadoNum.set(n,  'desactivado');
-                if (i && !estadoImei.has(i)) estadoImei.set(i, 'desactivado');
-            });
-            if (data.length < PAGE) break;
-            from += PAGE;
-        }
-    }
+    // 3. Una línea que NO viene en el archivo conserva su estado (no se desactiva por faltar:
+    //    los reportes a veces llegan incompletos). Activar / desactivar es manual.
 
     // 4. Actualizar consumo_sim en bulk
     const CHUNK = 100;

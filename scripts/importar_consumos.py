@@ -298,17 +298,8 @@ def recalcular_estados(filas, telefonia, grupo_m2m, conservar=frozenset()):
     estado_num = {k: est(v) for k, v in max_num.items()}
     estado_imei = {k: est(v) for k, v in max_imei.items()}
 
-    # Líneas de la misma telefonía (y mismo tipo M2M / no M2M) que están en la BD
-    # pero no en los archivos → desactivado
-    params = {'select': 'numero,imei', 'telefonia': f'eq.{telefonia}', 'order': 'id.asc'}
-    params['numero'] = 'eq.M2M' if grupo_m2m else 'neq.M2M'
-    for r in obtener_todos('consumo_sim', params):
-        n = (r.get('numero') or '').strip()
-        i = normalizar_imei(r.get('imei'))
-        if n and not es_m2m(n) and n not in estado_num and n not in conservar:
-            estado_num[n] = 'desactivado'
-        if i and i not in estado_imei and i not in conservar:
-            estado_imei[i] = 'desactivado'
+    # Una línea que NO viene en el archivo conserva su estado: no se marca desactivada
+    # (los reportes a veces llegan incompletos). Activar / desactivar es manual, en el inventario.
 
     for campo, mapa in (('numero', estado_num), ('imei', estado_imei)):
         for estado in ('activo', 'sin_consumo', 'desactivado'):
