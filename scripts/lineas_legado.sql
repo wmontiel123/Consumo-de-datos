@@ -1,3 +1,6 @@
+-- ⚠️ DESDE EL 02/12/2026 HAY UN SOLO INVENTARIO (scripts/unificar_inventario.sql):
+--    lineas_legado ya no existe. NO volver a correr este archivo: sus funciones leen
+--    lineas_legado. La versión vigente de cada función está en unificar_inventario.sql.
 -- ════════════════════════════════════════════════════════════════
 -- Inventario de líneas LEGADO (tabla aparte de "lineas")
 --   Números / ICCID de los RC de tipo Legado. Misma forma que "lineas"

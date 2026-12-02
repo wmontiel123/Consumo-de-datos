@@ -921,12 +921,9 @@ async function _lineaInventarioDe(numero, iccid) {
     const condI = !i ? [] : /^89\d{17}$/.test(i) ? [`iccid.eq.${i}`, `iccid.like.${i}_`] : [`iccid.eq.${i}`];
     const conds = [...(n && _norm(n) !== 'm2m' ? [`numero.eq.${n}`] : []), ...condI];
     if (!conds.length) return null;
-    for (const legado of [false, true]) {
-        const { data, error } = await window.clienteSupabase.from(tablaLineas(legado)).select('*').or(conds.join(',')).limit(1);
-        if (error) { if (legado) continue; throw error; }
-        if (data?.[0]) return Object.assign(data[0], { _legado: legado });
-    }
-    return null;
+    const { data, error } = await window.clienteSupabase.from('lineas').select('*').or(conds.join(',')).limit(1);
+    if (error) throw error;
+    return data?.[0] || null;
 }
 
 function engancharPanelSIM() {
@@ -944,23 +941,22 @@ function engancharPanelSIM() {
         try {
             const linea = await _lineaInventarioDe(numero, imei);
             if (!linea) {
-                caja.innerHTML = '<span class="panel-linea-txt">No está en el inventario de líneas ni en el de legado.</span>';
+                caja.innerHTML = '<span class="panel-linea-txt">No está en el inventario.</span>';
                 return r;
             }
             const desact = linea.estado === 'desactivada' || estadoOperativoLinea(linea) === 'desactivado';
             caja.innerHTML = `
-                <span class="panel-linea-txt">${linea._legado ? 'Legado' : 'Inventario'}:
+                <span class="panel-linea-txt">Inventario:
                     <span class="badge-estado ${LINEA_ESTADO_CLS[linea.estado] || ''}">${escHtml(ESTADO_HIST_LABEL[linea.estado] || linea.estado)}</span>
                     ${linea.rc_codigo ? `· ${escHtml(linea.rc_codigo)}` : ''}</span>
                 <button type="button" class="btn-panel btn-panel-estado ${desact ? 'btn-panel-activar' : 'btn-panel-desactivar'}">
                     ${desact ? '✅ Activar línea' : '⛔ Desactivar línea'}</button>`;
             const cargarSuLista = async () => {
-                if (linea._legado ? !inventarioLegado.some(l => l.id === linea.id) : !inventarioLineas.some(l => l.id === linea.id))
-                    await (linea._legado ? cargarLegado() : cargarLineas());
+                if (!inventarioLineas.some(l => l.id === linea.id)) await cargarLineas();
             };
             caja.querySelector('.btn-panel-estado').addEventListener('click', async () => {
                 await cargarSuLista();
-                await cambiarEstadoLinea(linea.id, desact, linea._legado);   // pide el motivo y registra en Activaciones
+                await cambiarEstadoLinea(linea.id, desact);   // pide el motivo y registra en Activaciones
                 window.abrirPanelSIM(numero, imei);                          // refresca el panel con el estado nuevo
             });
         } catch (e) {
@@ -994,8 +990,7 @@ function iniciarMejorasUI() {
 }
 
 // ── Tarjetero de líneas activas (menú Consumo) ────────────────────
-// Activa = igual que en el Inventario (estadoOperativoLinea === 'activo'),
-// sumando el inventario normal y el legado. Se cachea 5 minutos.
+// Activa = igual que en el Inventario (estadoOperativoLinea === 'activo'). Se cachea 5 minutos.
 let _lineasActivasCache = null, _lineasActivasEn = 0, _lineasActivasPromesa = null;
 
 async function kpiLineasActivas(force = false) {
@@ -1008,17 +1003,14 @@ async function kpiLineasActivas(force = false) {
             .neq('estado', 'desactivada').order('id', { ascending: true }))
             // Misma regla que las tarjetas del Inventario: ni desactivada, ni inactiva, ni backup
             .then(filas => filas.filter(l => estadoOperativoLinea(l) === 'activo'));
-        _lineasActivasPromesa = Promise.all([traer('lineas'), traer('lineas_legado')])
-            .then(([normales, legado]) => {
+        _lineasActivasPromesa = traer('lineas')
+            .then(activas => {
                 const porTel = {};
-                const sumar = (filas, campo) => filas.forEach(f => {
+                activas.forEach(f => {
                     const k = Object.keys(TEL_MARCA).find(x => x.toLowerCase() === String(f.telefonia || '').trim().toLowerCase()) || 'Desconocida';
-                    porTel[k] ??= { normales: 0, legado: 0 };
-                    porTel[k][campo]++;
+                    porTel[k] = (porTel[k] || 0) + 1;
                 });
-                sumar(normales, 'normales');
-                sumar(legado, 'legado');
-                _lineasActivasCache = { normales: normales.length, legado: legado.length, porTel };
+                _lineasActivasCache = { total: activas.length, porTel };
                 _lineasActivasEn = Date.now();
                 return _lineasActivasCache;
             })
@@ -1031,15 +1023,11 @@ async function kpiLineasActivas(force = false) {
 
 function pintarLineasActivas(d) {
     const fmt = n => formatearNumero(n);
-    const tels = Object.entries(d.porTel)
-        .sort((a, b) => (b[1].normales + b[1].legado) - (a[1].normales + a[1].legado));
+    const tels = Object.entries(d.porTel).sort((a, b) => b[1] - a[1]);
+    const pct = n => d.total ? `${Math.round(n * 100 / d.total)}% del total` : '';
     pintarTarjetas('kpiLineasActivas', null, [
-        { titulo: 'Líneas activas', valor: fmt(d.normales + d.legado),
-          detalle: `Normales ${fmt(d.normales)} · Legado ${fmt(d.legado)}`, tono: 'azul' },
-        ...tels.map(([tel, c]) => ({
-            titulo: tel, valor: fmt(c.normales + c.legado),
-            detalle: `Normales ${fmt(c.normales)} · Legado ${fmt(c.legado)}`, tono: tel,
-        })),
+        { titulo: 'Líneas activas', valor: fmt(d.total), detalle: 'Inventario completo', tono: 'azul' },
+        ...tels.map(([tel, n]) => ({ titulo: tel, valor: fmt(n), detalle: pct(n), tono: tel })),
     ]);
 }
 

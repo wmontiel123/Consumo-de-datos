@@ -766,7 +766,7 @@ async function sincronizarEstadosDispositivos(forzarTodos = false) {
 // Listas del inventario que usa el cálculo de estados de las SIM de los RC
 // (todas las filas, sin el tope de 1000 por consulta)
 async function traerListasInventario() {
-    const [lineasAsignadas, lineasDesact, legadoDesact, manuales] = await Promise.all([
+    const [lineasAsignadas, lineasDesact, manuales] = await Promise.all([
             traerTodasEnParalelo(o => window.clienteSupabase.from('lineas')
                     .select('numero,iccid,telefonia', o?.head ? { count: 'exact', head: true } : undefined)
                     .eq('estado', 'asignada').order('id', { ascending: true }))
@@ -776,23 +776,18 @@ async function traerListasInventario() {
                     .select('numero,iccid', o?.head ? { count: 'exact', head: true } : undefined)
                     .eq('estado', 'desactivada').order('id', { ascending: true }))
                 .catch(() => []),
-            traerTodasEnParalelo(o => window.clienteSupabase.from('lineas_legado')
-                    .select('numero,iccid', o?.head ? { count: 'exact', head: true } : undefined)
-                    .eq('estado', 'desactivada').order('id', { ascending: true }))
-                .catch(() => []),
             // Marcas "activa a mano" (si la columna todavía no existe, se ignora)
-            Promise.all(['lineas', 'lineas_legado'].map(t => traerTodasEnParalelo(o => window.clienteSupabase.from(t)
+            traerTodasEnParalelo(o => window.clienteSupabase.from('lineas')
                     .select('numero,iccid,estado,activa_manual', o?.head ? { count: 'exact', head: true } : undefined)
                     .not('activa_manual', 'is', null).order('id', { ascending: true }))
-                    .catch(() => [])))
-                .then(x => x.flat()),
+                .catch(() => []),
     ]);
-    return { lineasAsignadas, lineasDesact, legadoDesact, manuales };
+    return { lineasAsignadas, lineasDesact, manuales };
 }
 function aplicarListasInventario(l, consumoData) {
     armarLineasActivaManual(l.manuales);
     armarLineasActivasSinReporte(l.lineasAsignadas, consumoData);
-    armarLineasDesactivadasInv([...l.lineasDesact, ...l.legadoDesact]);
+    armarLineasDesactivadasInv(l.lineasDesact);
 }
 
 // Cargar datos de Supabase (dispositivos + consumos en paralelo)
@@ -4706,7 +4701,7 @@ function renderSolicitudesLineas() {
         </div>`;
 }
 
-// Aprobar: cambia el estado de la línea en su inventario (líneas o legado) y marca la solicitud.
+// Aprobar: cambia el estado de la línea en el inventario y marca la solicitud.
 async function resolverSolicitudLinea(id, aprobar) {
     if (!esAdmin()) return;
     const s = solicitudesLineas.find(x => x.id === id);
@@ -4720,7 +4715,7 @@ async function resolverSolicitudLinea(id, aprobar) {
         try { linea = await _lineaInventarioDe(d.numero, d.iccid); }
         catch (e) { alert('❌ No se pudo leer el inventario: ' + e.message); return; }
         if (!linea) {
-            alert(`La línea ${ref} no está en el inventario de líneas ni en el de legado.\nCargala primero en Altas o rechazá la solicitud.`);
+            alert(`La línea ${ref} no está en el inventario.\nCargala primero en Altas o rechazá la solicitud.`);
             return;
         }
         const yaEsta = activar ? linea.estado !== 'desactivada' : linea.estado === 'desactivada';
@@ -4807,7 +4802,7 @@ async function lineasInventarioDelRC(dev) {
     }
     if (!conds.length) return [];
     const res = [];
-    for (const legado of [false, true]) {
+    for (const legado of [false]) {
         const { data, error } = await window.clienteSupabase.from(tablaLineas(legado)).select('*').or(conds.join(','));
         if (error) { console.warn('⚠️ No se pudieron leer las líneas del RC:', error.message); continue; }
         (data || []).forEach(l => res.push(Object.assign(l, { _legado: legado })));
@@ -4818,8 +4813,8 @@ async function lineasInventarioDelRC(dev) {
 // Cambia el estado de esas líneas (asignada / desactivada), deja el registro en Activaciones
 // y actualiza lo que usa la página para pintar las SIM. Devuelve cuántas cambió.
 async function cambiarEstadoLineasDeRC(lineas, nuevo, codigo, motivo) {
-    for (const legado of [false, true]) {
-        const ids = lineas.filter(l => !!l._legado === legado).map(l => l.id);
+    for (const legado of [false]) {
+        const ids = lineas.map(l => l.id);
         if (!ids.length) continue;
         const { error } = await window.clienteSupabase.from(tablaLineas(legado)).update({ estado: nuevo }).in('id', ids);
         if (error) { alert('❌ No se pudieron cambiar las líneas: ' + error.message); return 0; }
@@ -5409,96 +5404,51 @@ function renderActivaciones(pagina, desdeControles) {
 // ══════════════════════════════════════════════════════════════════
 
 let inventarioLineas = [];
-// Inventario aparte de las líneas de legado (tabla lineas_legado)
-let inventarioLegado = [];
-let inventarioLegadoCargado = false;
-let inventarioModo = 'lineas';   // 'lineas' | 'legado'
-const tablaLineas      = legado => legado ? 'lineas_legado' : 'lineas';
-const listaInventario  = legado => legado ? inventarioLegado : inventarioLineas;
-const inventarioActual = () => listaInventario(inventarioModo === 'legado');
-
-async function cargarLegado() {
-    try {
-        inventarioLegado = (await traerTodasEnParalelo(o => window.clienteSupabase
-            .from('lineas_legado').select('*', o?.head ? { count: 'exact', head: true } : undefined)
-            .order('rc_codigo', { ascending: true })
-            .order('id',        { ascending: true })))
-            .map(l => Object.assign(l, { _legado: true }));
-        inventarioLegadoCargado = true;
-    } catch (e) {
-        console.warn('⚠️ No se pudo cargar lineas_legado:', e.message);
-        inventarioLegado = [];
-        if (inventarioModo === 'legado') document.getElementById('lineasBody').innerHTML =
-            `<tr><td colspan="11" class="panel-empty">❌ ${escHtml(e.message)}</td></tr>`;
-        return false;
-    }
-    actualizarBotonesInventario();
-    if (inventarioModo === 'legado') renderInventarioLineas();
-    return true;
-}
+// Un solo inventario (tabla lineas). Legado se unió a lineas (scripts/unificar_inventario.sql).
+// Se conservan estos nombres para no tocar a quien los usa; el parámetro "legado" ya no cambia nada.
+let inventarioModo = 'lineas';
+const inventarioLegado = [];
+const tablaLineas      = () => 'lineas';
+const listaInventario  = () => inventarioLineas;
+const inventarioActual = () => inventarioLineas;
+const cargarLegado     = () => cargarLineas();
 
 function actualizarBotonesInventario() {
-    document.querySelectorAll('.inv-modo-btn').forEach(b => {
-        const legado = b.dataset.modo === 'legado';
-        b.classList.toggle('subtab-activa', b.dataset.modo === inventarioModo);
-        const n = listaInventario(legado).length;
-        b.querySelector('.inv-modo-n').textContent = (legado ? inventarioLegadoCargado : n) ? formatearNumero(n) : '';
-    });
-    const t = document.getElementById('tituloInventario');
-    if (t) t.textContent = inventarioModo === 'legado' ? 'Inventario de legado' : 'Inventario de líneas';
     renderTotalesInventario();
 }
 
-// Tarjetas con totales de activas / desactivadas de los dos inventarios (líneas y legado)
+// Tarjetas con totales del inventario
 function renderTotalesInventario() {
     const caja = document.getElementById('invTotales');
     if (!caja) return;
-    const grupo = (legado, titulo, cargado) => {
-        const lista = listaInventario(legado);
-        // Activas / desactivadas según la columna "Línea" (estado del inventario)
-        const activas = lista.filter(l => estadoOperativoLinea(l) === 'activo').length;
-        const desact  = lista.filter(l => estadoOperativoLinea(l) === 'desactivado').length;
-        const backups = lista.filter(l => estadoOperativoLinea(l) === 'backup').length;
-        // Asignadas y activas en el inventario
-        const asigActivas = lista.filter(l => l.estado === 'asignada' && estadoOperativoLinea(l) === 'activo').length;
-        const disponibles = lista.filter(l => l.estado === 'disponible').length;
-        const num = n => cargado ? formatearNumero(n) : '…';
-        const modo = legado ? 'legado' : 'lineas';
-        const tarjeta = (cls, label, n, estado, operativo = '') =>
-            `<button type="button" class="inv-total ${cls}" onclick="verTotalInventario('${modo}', '${estado}', '${operativo}')" title="Ver ${label.toLowerCase()} de ${titulo.toLowerCase()}">
-                <span class="inv-total-label">${label}</span><span class="inv-total-n">${num(n)}</span></button>`;
-        return `<div class="inv-totales-grupo ${inventarioModo === modo ? 'inv-totales-actual' : ''}">
-            <h3>${titulo}</h3>
-            <div class="inv-totales-fila">
-                ${tarjeta('inv-total-todas', 'Total', lista.length, '')}
-                ${tarjeta('inv-total-activas', 'Activas', activas, '', 'activo')}
-                ${tarjeta('inv-total-desact', 'Desactivadas', desact, '', 'desactivado')}
-                ${tarjeta('inv-total-asig-act', 'Asignadas y activas', asigActivas, 'asignada', 'activo')}
-                ${legado ? '' : tarjeta('inv-total-disp', 'Disponibles', disponibles, 'disponible')}
-                ${legado && !backups ? '' : tarjeta('inv-total-backup', 'Backup', backups, '', 'backup')}
-            </div></div>`;
-    };
-    caja.innerHTML = grupo(false, 'Líneas', inventarioLineas.length > 0 || inventarioModo === 'lineas')
-                   + grupo(true, 'Legado', inventarioLegadoCargado);
+    const lista = inventarioLineas;
+    // Activas / desactivadas según la columna "Línea" (estado del inventario)
+    const activas = lista.filter(l => estadoOperativoLinea(l) === 'activo').length;
+    const desact  = lista.filter(l => estadoOperativoLinea(l) === 'desactivado').length;
+    const backups = lista.filter(l => estadoOperativoLinea(l) === 'backup').length;
+    const asigActivas = lista.filter(l => l.estado === 'asignada' && estadoOperativoLinea(l) === 'activo').length;
+    const disponibles = lista.filter(l => l.estado === 'disponible').length;
+    const num = n => lista.length ? formatearNumero(n) : '…';
+    const tarjeta = (cls, label, n, estado, operativo = '') =>
+        `<button type="button" class="inv-total ${cls}" onclick="verTotalInventario('${estado}', '${operativo}')" title="Ver ${label.toLowerCase()}">
+            <span class="inv-total-label">${label}</span><span class="inv-total-n">${num(n)}</span></button>`;
+    caja.innerHTML = `<div class="inv-totales-grupo inv-totales-actual">
+        <div class="inv-totales-fila">
+            ${tarjeta('inv-total-todas', 'Total', lista.length, '')}
+            ${tarjeta('inv-total-activas', 'Activas', activas, '', 'activo')}
+            ${tarjeta('inv-total-desact', 'Desactivadas', desact, '', 'desactivado')}
+            ${tarjeta('inv-total-asig-act', 'Asignadas y activas', asigActivas, 'asignada', 'activo')}
+            ${tarjeta('inv-total-disp', 'Disponibles', disponibles, 'disponible')}
+            ${tarjeta('inv-total-backup', 'Backup', backups, '', 'backup')}
+        </div></div>`;
 }
 
-// Click en una tarjeta: abre ese inventario filtrado por el estado elegido
-async function verTotalInventario(modo, estado, operativo = '') {
+// Click en una tarjeta: filtra el inventario por el estado elegido
+function verTotalInventario(estado, operativo = '') {
     const sel = document.getElementById('lineasEstado');
     if (sel) sel.value = estado;
     const op = document.getElementById('lineasOperativo');
     if (op) op.value = operativo;
-    await cambiarInventario(modo);
-}
-
-async function cambiarInventario(modo) {
-    inventarioModo = modo === 'legado' ? 'legado' : 'lineas';
-    actualizarBotonesInventario();
-    const tbody = document.getElementById('lineasBody');
-    if (inventarioModo === 'legado' && !inventarioLegadoCargado) {
-        tbody.innerHTML = '<tr><td colspan="11" class="panel-empty">Cargando…</td></tr>';
-        if (!(await cargarLegado())) return;
-    }
     renderInventarioLineas(1);
 }
 
@@ -5526,10 +5476,6 @@ async function prepararAltas() {
 }
 
 async function cargarLineas() {
-    if (!inventarioLegadoCargado && !_cargandoLegado) {
-        _cargandoLegado = true;
-        cargarLegado().finally(() => { _cargandoLegado = false; });
-    }
     let data = null, error = null;
     try {
         data = await traerTodasEnParalelo(o => window.clienteSupabase
@@ -5555,7 +5501,6 @@ async function cargarLineas() {
     actualizarBotonesInventario();
     if (inventarioModo === 'lineas') renderInventarioLineas();
 }
-let _cargandoLegado = false;
 
 // Líneas del inventario que cumplen los filtros (las usa la tabla y la exportación)
 function filasInventario() {

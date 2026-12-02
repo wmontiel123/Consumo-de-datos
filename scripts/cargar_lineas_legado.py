@@ -1,3 +1,5 @@
+# OBSOLETO desde el 02/12/2026: Legado se unió al inventario único (tabla lineas).
+# Ver scripts/unificar_inventario.sql. No usar.
 """Carga en lineas_legado las SIM (número / ICCID) de los RC de tipo Legado.
 
 Uso:

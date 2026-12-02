@@ -88,7 +88,7 @@ const fila = (k: string, v: unknown) =>
 
 // ── Resumen del inventario para el ticket ─────────────────────────
 async function lineaInv(iccid: unknown, numero: unknown) {
-    for (const tabla of ['lineas', 'lineas_legado']) {
+    for (const tabla of ['lineas']) {   // inventario único (Legado se unió a lineas)
         const k = claveIccid(iccid);
         if (k.length >= 19) {
             const { data } = await db.from(tabla).select('numero,iccid,telefonia,estado,saldo_mb').like('iccid', `${k}%`).limit(1);

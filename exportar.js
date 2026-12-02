@@ -295,9 +295,7 @@ const REPORTES = {
         soloAdmin: true,
         filtros: ['telefonia', 'estadoInv', 'estadoLinea', 'regional', 'rc', 'buscar'],
         async obtener(f) {
-            const legado = inventarioModo === 'legado';
-            if (legado ? !inventarioLegadoCargado : !inventarioLineas.length) await (legado ? cargarLegado() : cargarLineas());
-            this.titulo = legado ? 'Inventario de legado' : 'Inventario de líneas';
+            if (!inventarioLineas.length) await cargarLineas();
             const rcs = _listaTexto(f.rc);
             const reg = l => l.rc_codigo ? _deviceDeRC(l.rc_codigo)?.regional : '';
             // "Sin RC asignado" no es un estado: se suma a los estados elegidos

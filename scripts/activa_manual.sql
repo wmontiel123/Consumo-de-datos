@@ -1,3 +1,6 @@
+-- ⚠️ DESDE EL 02/12/2026 HAY UN SOLO INVENTARIO (scripts/unificar_inventario.sql):
+--    lineas_legado ya no existe. NO volver a correr este archivo: sus funciones leen
+--    lineas_legado. La versión vigente de cada función está en unificar_inventario.sql.
 -- ════════════════════════════════════════════════════════════════
 -- Marca "activa a mano" de las líneas del inventario (botón Activar)
 --
