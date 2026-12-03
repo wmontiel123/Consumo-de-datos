@@ -987,6 +987,32 @@ function iniciarMejorasUI() {
     _despuesDe('renderActivaciones', kpiActivaciones);
     _despuesDe('renderHistorialSIMLista', kpiHistorialSIM);
     _despuesDe('cargarConsumos', force => kpiLineasActivas(force));
+    _despuesDe('cargarConsumos', force => avisoReportesIncompletos(force));
+}
+
+// ── Aviso de reportes incompletos o faltantes (solo admin) ─────────
+// reportes_incompletos() (scripts/reportes_incompletos.sql) compara las líneas cargadas
+// por telefonía y día con lo normal. Se cachea 5 minutos.
+let _avisoReportesEn = 0;
+async function avisoReportesIncompletos(force = false) {
+    const caja = document.getElementById('avisoReportes');
+    if (!caja || !window.clienteSupabase) return;
+    if (!esAdmin()) { caja.hidden = true; return; }
+    if (!force && Date.now() - _avisoReportesEn < 5 * 60 * 1000) return;
+    _avisoReportesEn = Date.now();
+    const { data, error } = await window.clienteSupabase.rpc('reportes_incompletos', { p_dias: 7 });
+    if (error) { console.warn('⚠️ No se pudieron revisar los reportes:', error.message); caja.hidden = true; return; }
+    if (!data?.length) { caja.hidden = true; caja.innerHTML = ''; return; }
+    const fecha = f => { const [a, m, d] = String(f).split('-'); return `${d}/${m}/${a}`; };
+    const fmt = n => formatearNumero(n);
+    const items = data.map(r => r.estado === 'falta'
+        ? `<li><b>${escHtml(r.telefonia)} ${fecha(r.fecha)}</b>: no se cargó el reporte (lo normal son ~${fmt(r.esperadas)} líneas).</li>`
+        : `<li><b>${escHtml(r.telefonia)} ${fecha(r.fecha)}</b>: ${fmt(r.filas)} de ~${fmt(r.esperadas)} líneas (incompleto).</li>`);
+    caja.innerHTML = `<strong>⚠️ Reportes de consumo incompletos o faltantes (últimos 7 días)</strong>
+        <ul>${items.join('')}</ul>
+        <div class="aviso-pie">Conseguí el archivo completo y dejalo en la carpeta de la operadora en el equipo del bot:
+        se carga solo lo que falta. El aviso se va cuando el día queda completo.</div>`;
+    caja.hidden = false;
 }
 
 // ── Tarjetero de líneas activas (menú Consumo) ────────────────────
