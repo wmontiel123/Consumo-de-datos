@@ -663,6 +663,13 @@ function claveIccid(val) {
     return /^89\d{18}$/.test(s) ? s.slice(0, 19) : s;
 }
 
+// Texto de búsqueda por número: "09…" se busca como "9…". Como la búsqueda es
+// "contiene", "9…" encuentra el número guardado con o sin el 0 adelante.
+function textoBusquedaNumero(val) {
+    const s = String(val ?? '').trim();
+    return /^09\d*$/.test(s) ? s.slice(1) : s;
+}
+
 // Estado del dispositivo: viene directo de la DB (activo / sin_consumo / desactivado / desactivado_manual)
 function calcularEstado(device) {
     const e = (device.estado || '').toLowerCase();
@@ -1938,7 +1945,7 @@ function resolverFiltros() {
     const telefonia = document.getElementById('filtroTelefonia').value || null;
     const estadoUI  = document.getElementById('filtroEstadoConsumo').value;
     const rc        = document.getElementById('filtroRCConsumo').value.trim().toLowerCase();
-    const num       = document.getElementById('filtroNumConsumo').value.trim() || null;
+    const num       = textoBusquedaNumero(document.getElementById('filtroNumConsumo').value) || null;
     const desde     = document.getElementById('filtroFechaDesde').value || null;
     const hasta     = document.getElementById('filtroFechaHasta').value || null;
     const obs       = document.getElementById('filtroObservacion').value.trim() || null;
@@ -2956,7 +2963,7 @@ function actualizarTotalesLineas(totales) {
 function filtrosLineas() {
     return {
         telefonia: document.getElementById('filtroLineasTelefonia')?.value || null,
-        buscar:    document.getElementById('filtroLineasBuscar')?.value.trim() || null,
+        buscar:    textoBusquedaNumero(document.getElementById('filtroLineasBuscar')?.value) || null,
         estado:    document.getElementById('filtroLineasEstado')?.value || null,
     };
 }

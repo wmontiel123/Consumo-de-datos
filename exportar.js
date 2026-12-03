@@ -54,6 +54,8 @@ const _deviceDe = (numero, iccid) => {
 const _deviceDeRC = codigo => todosLosDatos.find(d => d.codigo === codigo) || null;
 // "RC_1, rc_2  RC_3" → ['rc_1','rc_2','rc_3']
 const _listaTexto = v => String(v || '').split(/[\s,;]+/).map(_norm).filter(Boolean);
+// Números a buscar: "09…" se busca como "9…" (encuentra el número con o sin el 0)
+const _listaNumeros = v => _listaTexto(v).map(textoBusquedaNumero).filter(Boolean);
 const _hoy = () => new Date().toISOString().substring(0, 10);
 const _inicioMes = () => _hoy().substring(0, 8) + '01';
 const _fechaDe = ts => ts ? String(ts).substring(0, 10) : '';
@@ -82,7 +84,7 @@ const FILTROS = {
 
 // Número/ICCID: alguno de los valores de la lista aparece en alguno de los campos
 const _coincideNumero = (f, ...vals) => {
-    const lista = _listaTexto(f.numero);
+    const lista = _listaNumeros(f.numero);
     return !lista.length || lista.some(x => vals.some(v => _norm(v).includes(x)));
 };
 // Texto libre contenido en alguno de los campos
@@ -135,7 +137,7 @@ const REPORTES = {
         descripcion: 'MB de cada línea sumados en el período.',
         filtros: ['fechas', 'telefonia', 'regional', 'estadoSim', 'rc', 'numero', 'obs'],
         async obtener(f) {
-            const nums = _listaTexto(f.numero);
+            const nums = _listaNumeros(f.numero);
             const { data, error } = await window.clienteSupabase.rpc('consumo_por_linea', {
                 p_telefonia: f.telefonia?.length === 1 ? f.telefonia[0] : null,
                 p_estados: null, p_desde: f.desde || null, p_hasta: f.hasta || null,
@@ -169,7 +171,7 @@ const REPORTES = {
         descripcion: 'MB de la SIM principal y de respaldo de cada RC en el período.',
         filtros: ['fechas', 'telefonia', 'regional', 'estadoSim', 'rc', 'numero', 'obs'],
         async obtener(f) {
-            const nums = _listaTexto(f.numero);
+            const nums = _listaNumeros(f.numero);
             const { data, error } = await window.clienteSupabase.rpc('consumo_por_linea', {
                 p_telefonia: f.telefonia?.length === 1 ? f.telefonia[0] : null, p_estados: null,
                 p_desde: f.desde || null, p_hasta: f.hasta || null, p_numeros: null, p_imeis: null,
@@ -197,7 +199,7 @@ const REPORTES = {
         descripcion: 'Una fila por línea y por día. Conviene acotar el período.',
         filtros: ['fechas', 'telefonia', 'regional', 'estadoSim', 'rc', 'numero', 'obs'],
         async obtener(f, avance) {
-            const nums = _listaTexto(f.numero);
+            const nums = _listaNumeros(f.numero);
             const COLS = 'consumo_mb,fecha_consumo,telefonia,numero,imei,estado,observacion,estado_operador';
             let filas = await traerTodasEnParalelo(({ head } = {}) => {
                 let q = window.clienteSupabase.from('consumo_sim').select(head ? '*' : COLS, head ? { count: 'exact', head: true } : undefined);
