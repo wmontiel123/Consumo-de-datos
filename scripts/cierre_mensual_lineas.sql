@@ -40,10 +40,10 @@ set search_path = public
 as $$
 declare
     v_mes  date := date_trunc('month', coalesce(p_mes,
-                       ((now() at time zone 'America/Asuncion')::date - interval '1 month')))::date;
+                       ((now() at time zone interval '-03:00')::date - interval '1 month')))::date;
     v_fila cierres_mensuales;
 begin
-    if not (coalesce((select app_rol()), '') = 'admin' or auth.role() = 'service_role' or current_user = 'postgres') then
+    if not (coalesce((select app_rol()), '') = 'admin' or auth.role() = 'service_role' or session_user in ('postgres', 'supabase_admin')) then
         raise exception 'Solo un admin puede cerrar el mes';
     end if;
 
@@ -66,7 +66,7 @@ begin
            coalesce(sum(legados), 0), coalesce(sum(activados), 0), coalesce(sum(backup), 0),
            jsonb_object_agg(tel, jsonb_build_object('legados', legados, 'activados', activados, 'backup', backup)),
            case when p_parcial then 'inventario (parcial)' else 'inventario (cierre)' end,
-           'Foto del inventario del ' || to_char(now() at time zone 'America/Asuncion', 'DD/MM/YYYY HH24:MI'),
+           'Foto del inventario del ' || to_char(now() at time zone interval '-03:00', 'DD/MM/YYYY HH24:MI'),
            coalesce((select app_usuario()), 'sistema'),
            now()
       from t
@@ -95,7 +95,7 @@ revoke execute on function cerrar_mes(date, boolean) from public, anon;
 grant  execute on function cerrar_mes(date, boolean) to authenticated, service_role;
 
 -- Detalle del mes en curso (foto de hoy)
-select cerrar_mes(date_trunc('month', now() at time zone 'America/Asuncion')::date, true);
+select cerrar_mes(date_trunc('month', now() at time zone interval '-03:00')::date, true);
 
 notify pgrst, 'reload schema';
 

@@ -2519,3 +2519,37 @@ th.th-filtrada { background: #e2e5f3; }
 .ticket-inv { font-size: 12px; color: #64748b; }
 .ticket-inv-ok { color: #16a34a; }
 .ticket-inv-revisar { color: #dc2626; font-weight: 600; cursor: help; }
+
+/* ══ Inventario → Histórico ══ */
+.hist-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.hist-cab h2 { margin: 0; }
+.hist-cab .btn-accion { flex: 0 0 auto; width: auto; margin: 0; }
+.hist-campos { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.hist-campos label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: #4b5563; }
+.hist-campos input, .hist-campos select { min-width: 160px; margin: 0; }
+.hist-campos button { flex: 0 0 auto; width: auto; margin: 0; }
+.hist-nota { margin: 12px 0 0; font-size: 12px; color: #6b7280; line-height: 1.45; }
+.hist-tarjetas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.hist-tarjetas:empty { display: none; }
+.hist-tarjetas > .panel-empty { grid-column: 1 / -1; }
+.hist-tarjetas-tit { grid-column: 1 / -1; font-size: 13px; font-weight: 700; color: #35398C; }
+.hist-tarjeta { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 12px; background: #fff;
+    border: 1px solid #e2e4f0; border-left-width: 5px; }
+.hist-tarjeta-tit { font-size: 12.5px; color: #4b5563; font-weight: 600; }
+.hist-tarjeta-n { font-size: 26px; font-weight: 700; line-height: 1.1; color: #111827; }
+.hist-tarjeta-dif { font-size: 12px; color: #6b7280; }
+.hist-activas { border-left-color: #16a34a; }
+.hist-inactivas { border-left-color: #9ca3af; }
+.hist-backup { border-left-color: #d97706; }
+.hist-tabla td.num, .hist-tabla th.num { text-align: right; white-space: nowrap; }
+.hist-tabla .hist-total td { font-weight: 700; border-top: 2px solid #e2e4f0; }
+.hist-sube { color: #15803d; }
+.hist-baja { color: #b91c1c; }
+.hist-est { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #f3f4f6; color: #4b5563; }
+.hist-est-activa { background: #dcfce7; color: #166534; }
+.hist-est-inactiva { background: #fee2e2; color: #991b1b; }
+.hist-est-backup { background: #fef3c7; color: #92400e; }
+@media (max-width: 760px) {
+    .hist-tarjetas { grid-template-columns: 1fr; }
+    .hist-campos label, .hist-campos input, .hist-campos select { width: 100%; }
+}

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Consulta de Consumo de Datos</title>
-    <link rel="stylesheet" href="styles.css?v=20261210b">
+    <link rel="stylesheet" href="styles.css?v=20261210c">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
     <style>
         .btn-ayuda {
@@ -408,6 +408,10 @@
 
         <!-- Tab: Inventario de líneas (solo admin) -->
         <div id="tab-inventario" style="display:none">
+            <div class="subtabs no-print" role="tablist">
+                <button class="subtab-btn subtab-activa" id="subBtnInventario" role="tab" onclick="verSubInventario('inventario')">Inventario</button>
+                <button class="subtab-btn" id="subBtnHistorico" role="tab" onclick="verSubInventario('historico')">Histórico</button>
+            </div>
             <div id="subtab-inventario">
             <div class="inv-totales" id="invTotales"></div>
 
@@ -501,6 +505,56 @@
                 </div>
             </div>
             </div><!-- /subtab-inventario -->
+
+            <!-- Histórico: líneas activas / inactivas / backup en cualquier fecha (solo admin) -->
+            <div id="subtab-historico" hidden>
+                <div class="filters hist-filtros">
+                    <div class="hist-cab">
+                        <h2>Histórico de líneas</h2>
+                        <button class="btn-accion btn-reporte no-print" onclick="abrirReporte('historico')" title="Líneas a una fecha, o altas y bajas entre fechas (PDF o Excel)">Reporte</button>
+                    </div>
+                    <div class="hist-campos">
+                        <label>Al día <input type="date" id="histFecha"></label>
+                        <label>Comparar con <input type="date" id="histComparar" title="Opcional: otra fecha para ver la diferencia y las altas y bajas"></label>
+                        <label>Telefonía
+                            <select id="histTelefonia">
+                                <option value="">Todas</option>
+                                <option>Claro</option>
+                                <option>Personal</option>
+                                <option>Tigo</option>
+                                <option>VOX</option>
+                            </select>
+                        </label>
+                        <button onclick="consultarHistorico()">Consultar</button>
+                    </div>
+                    <p class="hist-nota">Hasta el 20/11/2026 sale de los reportes diarios de consumo (Tigo y Personal desde junio, Claro desde el 07/08/2026);
+                        desde el 21/11/2026, del inventario, con cada cambio que se carga (a mano o automático). VOX figura desde el 06/11/2026.</p>
+                </div>
+
+                <div class="hist-tarjetas" id="histTarjetas"></div>
+
+                <div class="table-container">
+                    <div class="hist-cab"><h2 id="histTituloTel">Por telefonía</h2></div>
+                    <div class="historial-sim-lista">
+                        <table class="panel-historial hist-tabla" id="histTablaTel"><tbody><tr><td class="panel-empty">Elegí una fecha y apretá Consultar.</td></tr></tbody></table>
+                    </div>
+                </div>
+
+                <div class="table-container" id="histCambiosCaja" hidden>
+                    <div class="hist-cab"><h2 id="histTituloCambios">Altas y bajas</h2></div>
+                    <div id="histCambiosInfo" class="paginacion-info"></div>
+                    <div class="historial-sim-lista">
+                        <table class="panel-historial hist-tabla" id="histTablaCambios"></table>
+                    </div>
+                </div>
+
+                <div class="table-container">
+                    <div class="hist-cab"><h2>Evolución: líneas activas al cierre de cada mes</h2></div>
+                    <div class="historial-sim-lista">
+                        <table class="panel-historial hist-tabla" id="histTablaEvol"><tbody><tr><td class="panel-empty">Cargando…</td></tr></tbody></table>
+                    </div>
+                </div>
+            </div><!-- /subtab-historico -->
         </div>
 
         <!-- Tab: Historial de cambios de SIM -->
@@ -1193,8 +1247,9 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261210b"></script>
-    <script src="exportar.js?v=20261210b"></script>
-    <script src="ui-mejoras.js?v=20261210b"></script>
+    <script src="app.js?v=20261210c"></script>
+    <script src="exportar.js?v=20261210c"></script>
+    <script src="ui-mejoras.js?v=20261210c"></script>
+    <script src="historico.js?v=20261210c"></script>
 </body>
 </html>

@@ -79,6 +79,9 @@ const FILTROS = {
     buscar:     { tipo: 'texto', titulo: 'Búsqueda (texto libre)', etiqueta: 'Búsqueda', placeholder: 'Número, ICCID, RC, usuario…' },
     fechas:     { tipo: 'fechas', titulo: 'Período' },
     fechasAct:  { tipo: 'fechas', titulo: 'Fecha de activación' },
+    fechaCorte: { tipo: 'fecha', titulo: 'Al día (vacío = hoy)', etiqueta: 'Al día' },
+    estadoHist: { tipo: 'multi', titulo: 'Estado a esa fecha', opciones: () => [['activa', 'Activa'], ['inactiva', 'Inactiva'], ['backup', 'Backup']] },
+    cambioHist: { tipo: 'multi', titulo: 'Tipo de cambio', opciones: () => [['activa', 'Pasó a activa'], ['inactiva', 'Pasó a inactiva'], ['backup', 'Pasó a backup']] },
     automaticas:{ tipo: 'check', titulo: 'Incluir altas automáticas (sistema)' },
 };
 
@@ -330,6 +333,83 @@ const REPORTES = {
         },
     },
 
+    // Inventario → Histórico (tabla lineas_historico)
+    lineasAlDia: {
+        titulo: 'Líneas a una fecha (histórico)',
+        descripcion: 'Cada línea con su estado (activa, inactiva o backup) al final del día elegido.',
+        soloAdmin: true,
+        filtros: ['fechaCorte', 'estadoHist', 'telefonia', 'regional', 'rc', 'buscar'],
+        async obtener(f) {
+            const fecha = f.fechaCorte || _hoy();
+            let filas = await traerTodasLasFilas(() => window.clienteSupabase.rpc('lineas_al', { p_fecha: fecha }));
+            const rcs = _listaTexto(f.rc);
+            const reg = l => l.rc_codigo ? _deviceDeRC(l.rc_codigo)?.regional : '';
+            filas = filas.filter(l => _pasa(l.estado, f.estadoHist) && _pasa(l.telefonia, f.telefonia) &&
+                (!f.regional?.length || _pasa(reg(l), f.regional)) &&
+                (!rcs.length || rcs.some(x => _norm(l.rc_codigo).includes(x))) &&
+                _contiene(f.buscar, l.numero, l.iccid, l.rc_codigo));
+            const est = e => HIST_ESTADOS[e] || e;
+            const tels = [...new Set(filas.map(l => _histTel(l.telefonia)))].sort();
+            const cuenta = (t, e) => filas.filter(l => (!t || _histTel(l.telefonia) === t) && (!e || l.estado === e)).length;
+            return {
+                columnas: ['Número', 'ICCID', 'Telefonía', 'Estado', 'Desde', 'RC', 'Regional', 'Fuente'],
+                filas: filas.map(l => [_txt(l.numero), _txt(l.iccid), _histTel(l.telefonia), est(l.estado),
+                    l.origen === 'reporte' ? formatearFecha(l.estado_desde) : formatearFechaHora(l.estado_desde),
+                    _txt(l.rc_codigo), _txt(reg(l)), HIST_ORIGEN[l.origen] || _txt(l.origen)]),
+                resumenes: [
+                    { titulo: `Al ${formatearFecha(fecha)}`, columnas: ['Telefonía', 'Activas', 'Inactivas', 'Backup', 'Total'], numericas: [1, 2, 3, 4],
+                      filas: [...tels.map(t => [t, cuenta(t, 'activa'), cuenta(t, 'inactiva'), cuenta(t, 'backup'), cuenta(t)]),
+                              ['TOTAL', cuenta(null, 'activa'), cuenta(null, 'inactiva'), cuenta(null, 'backup'), cuenta()]] },
+                    _resumenPor('Por regional (activas)', filas.filter(l => l.estado === 'activa'), reg),
+                ],
+            };
+        },
+    },
+
+    cambiosLineas: {
+        titulo: 'Altas y bajas entre fechas (histórico)',
+        descripcion: 'Líneas que cambiaron de estado en el período, y las activas al cierre de cada mes.',
+        soloAdmin: true,
+        filtros: ['fechas', 'cambioHist', 'telefonia', 'regional', 'rc', 'buscar'],
+        async obtener(f) {
+            const desde = f.desde || HIST_INICIO, hasta = f.hasta || _hoy();
+            let filas = await traerTodasLasFilas(() => window.clienteSupabase.rpc('cambios_lineas', { p_desde: desde, p_hasta: hasta }));
+            const rcs = _listaTexto(f.rc);
+            const reg = l => l.rc_codigo ? _deviceDeRC(l.rc_codigo)?.regional : '';
+            const pasaTel = l => _pasa(l.telefonia, f.telefonia);
+            filas = filas.filter(l => _pasa(l.estado_nuevo, f.cambioHist) && pasaTel(l) &&
+                (!f.regional?.length || _pasa(reg(l), f.regional)) &&
+                (!rcs.length || rcs.some(x => _norm(l.rc_codigo).includes(x))) &&
+                _contiene(f.buscar, l.numero, l.iccid, l.rc_codigo, l.usuario));
+            // Activas al cierre de cada mes del período (filtro de telefonía aplicado)
+            const fechas = _histFinesDeMes(desde, hasta);
+            const res = (await _histResumen(fechas)).filter(pasaTel);
+            const tels = [...new Set(res.filter(r => r.activas).map(r => _histTel(r.telefonia)))].sort();
+            let ant = null;
+            const evol = fechas.map(fe => {
+                const rs = res.filter(r => r.fecha === fe);
+                const tot = rs.reduce((s, r) => s + r.activas, 0);
+                const fila = [formatearFecha(fe), ...tels.map(t => rs.find(r => _histTel(r.telefonia) === t)?.activas || 0), tot,
+                              ant === null ? '' : tot - ant];
+                ant = tot;
+                return fila;
+            });
+            const cambio = l => `${_histEst(l.estado_anterior)} → ${_histEst(l.estado_nuevo)}`;
+            return {
+                columnas: ['Fecha', 'Número', 'ICCID', 'Telefonía', 'RC', 'Regional', 'Antes', 'Después', 'Fuente', 'Por'],
+                filas: filas.map(l => [l.origen === 'reporte' ? formatearFecha(l.fecha) : formatearFechaHora(l.fecha),
+                    _txt(l.numero), _txt(l.iccid), _histTel(l.telefonia), _txt(l.rc_codigo), _txt(reg(l)),
+                    _histEst(l.estado_anterior), _histEst(l.estado_nuevo), HIST_ORIGEN[l.origen] || _txt(l.origen), _txt(l.usuario)]),
+                resumenes: [
+                    { titulo: 'Activas al cierre de cada mes', columnas: ['Al día', ...tels, 'Total activas', 'Variación'],
+                      numericas: tels.map((_, i) => i + 1).concat([tels.length + 1, tels.length + 2]), filas: evol },
+                    _resumenPor('Por cambio', filas, cambio),
+                    _resumenPor('Por telefonía', filas, l => _histTel(l.telefonia)),
+                ],
+            };
+        },
+    },
+
     // Cierre mensual (Inventario → Cierre mensual): totales de cada mes del período y la
     // lista de líneas activas al cierre (tablas cierres_mensuales / cierres_mensuales_lineas).
     lineasActivasMes: {
@@ -438,6 +518,7 @@ const REPORTE_DE_VISTA = {
     activaciones: () => 'activaciones',
     inventario:   () => 'inventario',
     cierre:       () => 'lineasActivasMes',
+    historico:    () => document.getElementById('histComparar')?.value ? 'cambiosLineas' : 'lineasAlDia',
 };
 
 // ── Ventana "Generar reporte" ─────────────────────────────────────
@@ -478,6 +559,16 @@ function filtrosDePantalla(vista) {
         s.actDesde = s.actHasta = v('filtroFecha');
         s.estadoRC = uno('filtroEstado', 'estadoRC');
         s.tipoRC   = uno('filtroTipo', 'tipoRC');
+    } else if (vista === 'historico') {
+        const fe = v('histFecha'), co = v('histComparar');
+        s.fechaCorte = fe;
+        s.telefonia  = uno('histTelefonia', 'telefonia');
+        if (co && co !== fe) {
+            // Como en pantalla: los cambios desde el día SIGUIENTE a la fecha más vieja
+            const [d, h] = co < fe ? [co, fe] : [fe, co];
+            const sig = new Date(d + 'T12:00:00'); sig.setDate(sig.getDate() + 1);
+            s.desde = sig.toLocaleDateString('en-CA'); s.hasta = h;
+        }
     } else if (vista === 'historial') {
         s.buscar = v('historialSimBuscar');
     } else if (vista === 'activaciones') {
@@ -570,6 +661,10 @@ function _renderFiltrosReporte() {
                         <button type="button" onclick="_atajoPeriodo('todo')">Todo</button></span>`}
                 </div></div>`;
         }
+        if (def.tipo === 'fecha') {
+            return `<div class="rep-filtro"><div class="rep-filtro-tit">${def.titulo}</div>
+                <div class="rep-fechas"><input type="date" data-f="${k}" value="${s[k] || ''}"></div></div>`;
+        }
         if (def.tipo === 'texto') {
             return `<div class="rep-filtro"><div class="rep-filtro-tit">${def.titulo}</div>
                 <input type="text" data-f="${k}" value="${escHtml(s[k] || '')}" placeholder="${def.placeholder || ''}"></div>`;
@@ -631,6 +726,8 @@ function _describirFiltros(rep, f) {
             const [d, h] = k === 'fechasAct' ? [f.actDesde, f.actHasta] : [f.desde, f.hasta];
             if (d || h) partes.push([def.titulo, `${d ? formatearFecha(d) : 'inicio'} al ${h ? formatearFecha(h) : 'hoy'}`]);
             else if (k === 'fechas') partes.push([def.titulo, 'todo']);
+        } else if (def.tipo === 'fecha') {
+            partes.push([def.etiqueta, f[k] ? formatearFecha(f[k]) : `hoy (${formatearFecha(_hoy())})`]);
         } else if (def.tipo === 'texto') {
             if (def.lista && _listaTexto(f[k]).length) partes.push([def.etiqueta, _listaTexto(f[k]).map(x => k === 'rc' ? x.toUpperCase() : x).join(', ')]);
             else if (!def.lista && _norm(f[k])) partes.push([def.etiqueta, f[k].trim()]);
