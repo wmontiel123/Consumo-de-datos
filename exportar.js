@@ -410,58 +410,6 @@ const REPORTES = {
         },
     },
 
-    // Cierre mensual (Inventario → Cierre mensual): totales de cada mes del período y la
-    // lista de líneas activas al cierre (tablas cierres_mensuales / cierres_mensuales_lineas).
-    lineasActivasMes: {
-        titulo: 'Líneas activas por mes',
-        descripcion: 'Cierre de cada mes del período: Legados, Activados y la lista de líneas activas.',
-        soloAdmin: true,
-        filtros: ['fechas', 'telefonia', 'regional', 'rc', 'buscar'],
-        async obtener(f) {
-            const mesDe = d => d ? d.substring(0, 7) + '-01' : null;
-            const desde = mesDe(f.desde), hasta = mesDe(f.hasta);
-            const rango = q => { if (desde) q = q.gte('mes', desde); if (hasta) q = q.lte('mes', hasta); return q; };
-            const cierres = await traerTodasLasFilas(() => rango(window.clienteSupabase.from('cierres_mensuales')
-                .select('mes,legados,activados,backup,fuente')).order('mes', { ascending: true }));
-            let det = await traerTodasLasFilas(() => rango(window.clienteSupabase.from('cierres_mensuales_lineas')
-                .select('mes,linea_id,numero,iccid,telefonia,tipo,rc_codigo'))
-                .order('mes', { ascending: true }).order('linea_id', { ascending: true }));
-            const rcs = _listaTexto(f.rc);
-            const reg = d => d.rc_codigo ? _deviceDeRC(d.rc_codigo)?.regional : '';
-            const filtrando = !!(f.telefonia?.length || f.regional?.length || rcs.length || _norm(f.buscar));
-            const conDetalle = new Set(det.map(d => d.mes));   // meses con lista de líneas (antes de filtrar)
-            det = det.filter(d => _pasa(d.telefonia, f.telefonia) &&
-                (!f.regional?.length || _pasa(reg(d), f.regional)) &&
-                (!rcs.length || rcs.some(x => _norm(d.rc_codigo).includes(x))) &&
-                _contiene(f.buscar, d.numero, d.iccid, d.rc_codigo));
-            const mesTxt = m => { const [a, mm] = String(m).split('-'); return `${_MESES_ES[+mm - 1]} ${a}`; };
-            const tipoTxt = t => t === 'legado' ? 'ITEM 1 - Legado' : 'ITEM 3 - Activado';
-            // Totales por mes: los del cierre; si hay filtros (telefonía, RC…), se cuentan del detalle
-            const filasMes = cierres.map(c => {
-                if (!conDetalle.has(c.mes)) {
-                    // Mes cargado solo con totales (ej. planilla anterior): no se puede filtrar por línea
-                    return filtrando ? [mesTxt(c.mes), '', '', '', '', 'sin detalle por línea']
-                                     : [mesTxt(c.mes), c.legados, c.activados, c.legados + c.activados, c.backup ?? '', 'sin detalle por línea'];
-                }
-                const dm = det.filter(d => d.mes === c.mes);
-                const leg = filtrando ? dm.filter(d => d.tipo === 'legado').length : c.legados;
-                const act = filtrando ? dm.filter(d => d.tipo !== 'legado').length : c.activados;
-                return [mesTxt(c.mes), leg, act, leg + act, filtrando ? '' : (c.backup ?? ''), ''];
-            });
-            const ultimo = cierres.length ? cierres[cierres.length - 1].mes : null;
-            return {
-                columnas: ['Mes', 'Tipo', 'Número', 'ICCID', 'Telefonía', 'RC', 'Regional'],
-                filas: det.map(d => [mesTxt(d.mes), tipoTxt(d.tipo), _txt(d.numero), _txt(d.iccid), _txt(d.telefonia),
-                    _txt(d.rc_codigo), _txt(reg(d))]),
-                resumenes: [
-                    { titulo: 'Cierre mensual', columnas: ['Mes', 'ITEM 1 - Legados', 'ITEM 3 - Activados', 'Total activos', 'Backup', ''],
-                      numericas: [1, 2, 3, 4], filas: filasMes },
-                    _resumenPor(`Por telefonía${ultimo ? ' · ' + mesTxt(ultimo) : ''}`, det.filter(d => d.mes === ultimo), d => d.telefonia),
-                ],
-            };
-        },
-    },
-
     historialSim: {
         titulo: 'Cambios de SIM',
         descripcion: 'Historial de cambios de SIM en los RC.',
@@ -517,7 +465,6 @@ const REPORTE_DE_VISTA = {
     historial:    () => 'historialSim',
     activaciones: () => 'activaciones',
     inventario:   () => 'inventario',
-    cierre:       () => 'lineasActivasMes',
     historico:    () => document.getElementById('histComparar')?.value ? 'cambiosLineas' : 'lineasAlDia',
 };
 

@@ -7,7 +7,10 @@
 
 const HIST_ESTADOS = { activa: 'Activa', inactiva: 'Inactiva', backup: 'Backup' };
 const HIST_ORIGEN = { reporte: 'Reporte de consumo', inventario: 'Inventario' };
-const HIST_INICIO = '2026-06-01';                        // primer mes con reportes
+const HIST_INICIO = '2026-06-01';
+const _MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
+                   'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const _mesTexto = m => { const [a, mm] = String(m).split('-'); return `${_MESES_ES[+mm - 1]} ${a}`; };                        // primer mes con reportes
 const _histTel = t => String(t ?? '').trim() || 'Sin telefonía';
 const _histEst = e => e ? (HIST_ESTADOS[e] || e) : 'No figuraba';
 const _histHoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Asuncion' });
@@ -143,7 +146,7 @@ async function cargarEvolucionHistorico() {
             const dif = anterior === null ? null : tot - anterior;
             anterior = tot;
             const esHoy = i === fechas.length - 1 && f === _histHoy();
-            return `<tr><td>${_mesTexto(f.substring(0, 7) + '-01')}${esHoy ? ' <span class="cierre-sub">(hoy)</span>' : ''}</td>
+            return `<tr><td>${_mesTexto(f.substring(0, 7) + '-01')}${esHoy ? ' <span class="hist-hoy">(hoy)</span>' : ''}</td>
                 ${tels.map(tl => `<td class="num">${formatearNumero(rs.find(r => _histTel(r.telefonia) === tl)?.activas || 0)}</td>`).join('')}
                 <td class="num"><strong>${formatearNumero(tot)}</strong></td>
                 <td class="num ${dif > 0 ? 'hist-sube' : dif < 0 ? 'hist-baja' : ''}">${dif === null ? '' : (dif > 0 ? '+' : '') + formatearNumero(dif)}</td>
