@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Consulta de Consumo de Datos</title>
-    <link rel="stylesheet" href="styles.css?v=20261210">
+    <link rel="stylesheet" href="styles.css?v=20261210b">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
     <style>
         .btn-ayuda {
@@ -418,7 +418,8 @@
                     <span class="cierre-acciones no-print" onclick="event.stopPropagation()">
                         <button class="btn-accion" onclick="actualizarMesEnCurso()" title="Toma la foto del inventario de hoy para el mes en curso">Actualizar mes en curso</button>
                         <button class="btn-accion" onclick="editarCierre()" title="Cargar o corregir un mes a mano">Cargar mes</button>
-                        <button class="btn-accion btn-reporte" onclick="exportarCierres()" title="Descargar en Excel">Excel</button>
+                        <button class="btn-accion btn-reporte" onclick="abrirReporte('cierre')" title="Líneas activas de cada mes, con filtro de período (PDF o Excel)">Reporte</button>
+                        <button class="btn-accion" onclick="exportarCierres()" title="Descargar la tabla en Excel">Excel</button>
                     </span>
                 </summary>
                 <div id="cierreForm" class="cierre-form" hidden></div>
@@ -1192,8 +1193,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261210"></script>
-    <script src="exportar.js?v=20261210"></script>
-    <script src="ui-mejoras.js?v=20261210"></script>
+    <script src="app.js?v=20261210b"></script>
+    <script src="exportar.js?v=20261210b"></script>
+    <script src="ui-mejoras.js?v=20261210b"></script>
 </body>
 </html>
