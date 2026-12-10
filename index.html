@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Consulta de Consumo de Datos</title>
-    <link rel="stylesheet" href="styles.css?v=20261203b">
+    <link rel="stylesheet" href="styles.css?v=20261210">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
     <style>
         .btn-ayuda {
@@ -410,6 +410,39 @@
         <div id="tab-inventario" style="display:none">
             <div id="subtab-inventario">
             <div class="inv-totales" id="invTotales"></div>
+
+            <!-- Cierre mensual: Legados / Activados / Total activos por mes (solo admin) -->
+            <details class="table-container cierre-mensual" id="cierreMensual">
+                <summary class="cierre-cab">
+                    <h2>Cierre mensual <span class="cierre-sub" id="cierreResumen"></span></h2>
+                    <span class="cierre-acciones no-print" onclick="event.stopPropagation()">
+                        <button class="btn-accion" onclick="actualizarMesEnCurso()" title="Toma la foto del inventario de hoy para el mes en curso">Actualizar mes en curso</button>
+                        <button class="btn-accion" onclick="editarCierre()" title="Cargar o corregir un mes a mano">Cargar mes</button>
+                        <button class="btn-accion btn-reporte" onclick="exportarCierres()" title="Descargar en Excel">Excel</button>
+                    </span>
+                </summary>
+                <div id="cierreForm" class="cierre-form" hidden></div>
+                <div class="historial-sim-lista">
+                    <table class="panel-historial cierre-tabla">
+                        <thead>
+                            <tr>
+                                <th>Mes</th>
+                                <th class="num">ITEM 1 - Legados</th>
+                                <th class="num">ITEM 3 - Activados</th>
+                                <th class="num">Total activos</th>
+                                <th class="num" title="Diferencia del total con el mes anterior">Variación</th>
+                                <th class="num" title="Líneas backup (no cuentan en el total)">Backup</th>
+                                <th>Origen</th>
+                                <th class="th-editar" aria-label="Editar"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="cierreBody"><tr><td colspan="8" class="panel-empty">Cargando…</td></tr></tbody>
+                    </table>
+                </div>
+                <p class="cierre-nota">El día 1 de cada mes, a las 00:05, se guarda solo el cierre del mes anterior con la foto del inventario.
+                    Activas = ni desactivadas, ni inactivas, ni backup. Legados = cargadas como "carga legado".</p>
+            </details>
+
             <div class="table-container">
                 <div class="table-header-row">
                     <h2 id="tituloInventario">Inventario de líneas</h2>
@@ -1159,8 +1192,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261203b"></script>
-    <script src="exportar.js?v=20261203b"></script>
-    <script src="ui-mejoras.js?v=20261203b"></script>
+    <script src="app.js?v=20261210"></script>
+    <script src="exportar.js?v=20261210"></script>
+    <script src="ui-mejoras.js?v=20261210"></script>
 </body>
 </html>

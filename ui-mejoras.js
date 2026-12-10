@@ -1115,3 +1115,140 @@ document.addEventListener('keydown', e => {
     const ov = document.getElementById('manualAdminOverlay');
     if (ov && !ov.hidden) cerrarManualAdmin();
 });
+
+// ── Inventario → Cierre mensual (solo admin) ─────────────────────
+// Tabla cierres_mensuales (scripts/cierre_mensual.sql): una fila por mes con Legados (ITEM 1),
+// Activados (ITEM 3) y backup. El cierre del mes lo guarda pg_cron el día 1; acá se ve,
+// se actualiza el mes en curso, se carga/corrige un mes a mano y se exporta a Excel.
+let _cierres = [];
+const _MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
+                   'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const _mesTexto = m => { const [a, mm] = String(m).split('-'); return `${_MESES_ES[+mm - 1]} ${a}`; };
+const _mesEnCurso = () => {
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Asuncion', year: 'numeric', month: '2-digit' })
+        .formatToParts(new Date());
+    return `${p.find(x => x.type === 'year').value}-${p.find(x => x.type === 'month').value}-01`;
+};
+const _ORIGEN_CIERRE = {
+    'inventario (cierre)':  'Cierre automático',
+    'inventario (parcial)': 'Mes en curso (parcial)',
+    'planilla':             'Planilla anterior',
+    'reportes de consumo':  'Reportes de consumo',
+    'carga manual':         'Carga manual',
+};
+
+async function cargarCierres() {
+    const body = document.getElementById('cierreBody');
+    if (!body || !esAdmin()) return;
+    const { data, error } = await window.clienteSupabase.from('cierres_mensuales')
+        .select('*').order('mes', { ascending: false });
+    if (error) {
+        body.innerHTML = `<tr><td colspan="8" class="panel-empty">No se pudo leer el cierre mensual: ${escHtml(error.message)}</td></tr>`;
+        return;
+    }
+    _cierres = data || [];
+    pintarCierres();
+}
+
+function pintarCierres() {
+    const body = document.getElementById('cierreBody');
+    const fmt = n => n == null ? '–' : formatearNumero(n);
+    const total = c => (c.legados || 0) + (c.activados || 0);
+    if (!_cierres.length) {
+        body.innerHTML = '<tr><td colspan="8" class="panel-empty">Todavía no hay meses cargados.</td></tr>';
+        document.getElementById('cierreResumen').textContent = '';
+        return;
+    }
+    body.innerHTML = _cierres.map((c, i) => {
+        const prev = _cierres[i + 1];
+        const v = prev ? total(c) - total(prev) : null;
+        const varTxt = v == null ? '' : `<span class="${v > 0 ? 'var-sube' : v < 0 ? 'var-baja' : ''}">${v > 0 ? '+' : ''}${formatearNumero(v)}</span>`;
+        const origen = _ORIGEN_CIERRE[c.fuente] || c.fuente || '';
+        const titulo = [c.nota, c.actualizado_por && `por ${c.actualizado_por}`].filter(Boolean).join(' · ');
+        return `<tr>
+            <td><b>${_mesTexto(c.mes)}</b></td>
+            <td class="num">${fmt(c.legados)}</td>
+            <td class="num">${fmt(c.activados)}</td>
+            <td class="num cierre-total">${fmt(total(c))}</td>
+            <td class="num">${varTxt}</td>
+            <td class="num">${fmt(c.backup)}</td>
+            <td class="cierre-origen" title="${escHtml(titulo)}">${escHtml(origen)}</td>
+            <td class="td-editar"><button class="btn-lapiz" onclick="editarCierre('${c.mes}')" title="Corregir este mes" aria-label="Corregir ${_mesTexto(c.mes)}">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button></td>
+        </tr>`;
+    }).join('');
+    const u = _cierres[0];
+    document.getElementById('cierreResumen').textContent = `· ${_mesTexto(u.mes)}: ${formatearNumero(total(u))} activos`;
+}
+
+async function actualizarMesEnCurso() {
+    if (!esAdmin()) return;
+    const { error } = await window.clienteSupabase.rpc('cerrar_mes', { p_mes: _mesEnCurso(), p_parcial: true });
+    if (error) { alert('No se pudo actualizar el mes en curso: ' + error.message); return; }
+    document.getElementById('cierreMensual').open = true;
+    await cargarCierres();
+}
+
+// Formulario para cargar un mes nuevo (sin parámetro) o corregir uno existente
+function editarCierre(mes) {
+    if (!esAdmin()) return;
+    const caja = document.getElementById('cierreForm');
+    const c = _cierres.find(x => x.mes === mes) || {};
+    document.getElementById('cierreMensual').open = true;
+    caja.innerHTML = `
+        <label>Mes<input type="month" name="mes" value="${(mes || '').slice(0, 7)}" ${mes ? 'disabled' : ''} required></label>
+        <label>ITEM 1 - Legados<input type="number" name="legados" min="0" step="1" value="${c.legados ?? ''}" required></label>
+        <label>ITEM 3 - Activados<input type="number" name="activados" min="0" step="1" value="${c.activados ?? ''}" required></label>
+        <label>Backup<input type="number" name="backup" min="0" step="1" value="${c.backup ?? ''}"></label>
+        <label>Nota<input type="text" name="nota" maxlength="200" value="${escHtml(c.nota || '')}" placeholder="De dónde salen los números"></label>
+        <button onclick="guardarCierre()">Guardar</button>
+        <button class="btn-accion" onclick="cerrarFormCierre()">Cancelar</button>`;
+    caja.hidden = false;
+    caja.querySelector(mes ? '[name=legados]' : '[name=mes]').focus();
+}
+
+function cerrarFormCierre() {
+    const caja = document.getElementById('cierreForm');
+    caja.hidden = true; caja.innerHTML = '';
+}
+
+async function guardarCierre() {
+    const caja = document.getElementById('cierreForm');
+    const v = n => caja.querySelector(`[name=${n}]`).value.trim();
+    const mes = v('mes'), leg = v('legados'), act = v('activados'), bk = v('backup');
+    if (!/^\d{4}-\d{2}$/.test(mes)) { alert('Elegí el mes.'); return; }
+    if (!/^\d+$/.test(leg) || !/^\d+$/.test(act)) { alert('Legados y Activados tienen que ser números enteros.'); return; }
+    if (bk && !/^\d+$/.test(bk)) { alert('Backup tiene que ser un número entero o quedar vacío.'); return; }
+    const existe = _cierres.some(x => x.mes === mes + '-01');
+    if (!caja.querySelector('[name=mes]').disabled && existe &&
+        !confirm(`${_mesTexto(mes + '-01')} ya está cargado. ¿Reemplazar sus valores?`)) return;
+    const fila = {
+        mes: mes + '-01', legados: +leg, activados: +act, backup: bk === '' ? null : +bk,
+        nota: v('nota') || null, fuente: 'carga manual', por_telefonia: null,
+        actualizado_por: (typeof usuarioActual !== 'undefined' && usuarioActual) || null,
+        actualizado_en: new Date().toISOString(),
+    };
+    const { error } = await window.clienteSupabase.from('cierres_mensuales').upsert(fila, { onConflict: 'mes' });
+    if (error) { alert('No se pudo guardar: ' + error.message); return; }
+    cerrarFormCierre();
+    await cargarCierres();
+}
+
+function exportarCierres() {
+    if (!_cierres.length) { alert('No hay meses para exportar.'); return; }
+    const filas = [..._cierres].reverse();
+    const aoa = [['Mes', 'ITEM 1 - Legados', 'ITEM 3 - Activados', 'Total activos', 'Backup', 'Origen', 'Nota']];
+    filas.forEach((c, i) => {
+        const r = i + 2;
+        aoa.push([_mesTexto(c.mes), c.legados, c.activados, { f: `B${r}+C${r}`, v: c.legados + c.activados, t: 'n' },
+                  c.backup ?? '', _ORIGEN_CIERRE[c.fuente] || c.fuente || '', c.nota || '']);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 18 }, { wch: 16 }, { wch: 18 }, { wch: 14 }, { wch: 10 }, { wch: 24 }, { wch: 60 }];
+    for (let r = 2; r <= aoa.length; r++) ['B', 'C', 'D', 'E'].forEach(c => { if (ws[c + r]) ws[c + r].z = '#,##0'; });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Cierre mensual');
+    XLSX.writeFile(wb, `Cierre mensual de SIM ${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+_despuesDe('cambiarTab', tab => { if (tab === 'inventario') cargarCierres(); });
