@@ -5579,7 +5579,7 @@ function celdaDisponible(valor, fechaISO, conUnidad = true) {
 function botonesLinea(l) {
     if (esViewer()) return '';
     const leg = !!l._legado;
-    return (l.estado === 'desactivada' || estadoOperativoLinea(l) === 'desactivado')
+    return (l.estado === 'desactivada' || ['desactivado', 'sin_activar'].includes(estadoOperativoLinea(l)))
         ? `<button class="btn-linea btn-linea-activar" onclick="cambiarEstadoLinea(${l.id}, true, ${leg})">Activar</button>`
         : `<button class="btn-linea btn-linea-desactivar" onclick="cambiarEstadoLinea(${l.id}, false, ${leg})">Desactivar</button>`;
 }
@@ -5594,15 +5594,19 @@ function filtrarSinRC() {
 
 // Estado de la columna "Línea": sigue al inventario, no a los reportes del operador
 // (los reportes no cambian el estado de las líneas; se activan / desactivan a mano):
-//   desactivado → desactivada en el inventario, o marcada como línea inactiva
-//                 (disponible / asignada pero sin activar)
+//   desactivado → desactivada en el inventario, o asignada marcada como línea inactiva
+//   sin_activar → disponible (stock) que nadie activó a mano: no cuenta como activa
+//                 hasta que se la activa o se le asigna un RC
 //   backup      → marcada como backup (y no desactivada)
-//   activo      → asignada o disponible
+//   activo      → asignada, o disponible activada a mano
+// Mismo criterio en la base: _estado_historico() (scripts/linea_sin_activar.sql).
 function estadoOperativoLinea(l) {
-    if (l.estado === 'desactivada' || l.linea_inactiva) return 'desactivado';
+    if (l.estado === 'desactivada') return 'desactivado';
+    if (l.estado === 'disponible' && !l.backup && (l.linea_inactiva || !l.activa_manual)) return 'sin_activar';
+    if (l.linea_inactiva) return 'desactivado';
     return l.backup ? 'backup' : 'activo';
 }
-const ETIQUETA_LINEA = { activo: 'Activo', desactivado: 'Desactivado', backup: 'Backup' };
+const ETIQUETA_LINEA = { activo: 'Activo', desactivado: 'Desactivado', backup: 'Backup', sin_activar: 'Sin activar' };
 const etiquetaLinea = l => ETIQUETA_LINEA[estadoOperativoLinea(l)];
 
 // La marca manual de la fila vale si no hay un reporte de un día posterior
@@ -5618,9 +5622,11 @@ function marcaManualVigente(l) {
 
 function badgeEstadoOperativo(l) {
     const est = estadoOperativoLinea(l);
-    const titulo = l.estado !== 'desactivada' && l.linea_inactiva ? `${l.estado === 'disponible' ? 'Disponible' : 'Asignada'} pero la línea no está activa`
+    const titulo = est === 'sin_activar' ? 'Disponible sin activar: no cuenta como activa hasta que se la active o se le asigne un RC'
+                 : l.estado !== 'desactivada' && l.linea_inactiva ? 'Asignada pero la línea no está activa'
                  : { activo: 'Activa en el inventario', desactivado: 'Desactivada en el inventario', backup: 'Línea de backup' }[est];
-    return `<span class="badge-estado badge-${est === 'activo' ? 'activo' : est === 'backup' ? 'backup' : 'desactivado'}" title="${titulo}">${ETIQUETA_LINEA[est]}</span>`;
+    const cls = { activo: 'activo', backup: 'backup', sin_activar: 'sin-activar' }[est] || 'desactivado';
+    return `<span class="badge-estado badge-${cls}" title="${titulo}">${ETIQUETA_LINEA[est]}</span>`;
 }
 
 // Línea en uso (con consumo en su último reporte) que no tiene RC en el inventario

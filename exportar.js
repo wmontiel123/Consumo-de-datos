@@ -71,7 +71,7 @@ const FILTROS = {
                     : [['activo', 'Activo'], ['sin_consumo', 'Sin consumo'], ['desactivado', 'Desactivado']] },
     tipoRC:     { tipo: 'multi', titulo: 'Tipo de RC', opciones: () => Object.entries(TIPO_CONFIG).map(([k, v]) => [k, v.label]) },
     estadoInv:  { tipo: 'multi', titulo: 'Estado en inventario', opciones: () => [['disponible', 'Disponible'], ['asignada', 'Asignada'], ['desactivada', 'Desactivada'], ['sin_rc', 'Sin RC asignado · actualizar']] },
-    estadoLinea: { tipo: 'multi', titulo: 'Estado de la línea', opciones: () => [['activo', 'Activo'], ['desactivado', 'Desactivado'], ['backup', 'Backup']] },
+    estadoLinea: { tipo: 'multi', titulo: 'Estado de la línea', opciones: () => [['activo', 'Activo'], ['desactivado', 'Desactivado'], ['backup', 'Backup'], ['sin_activar', 'Sin activar']] },
     tipoAct:    { tipo: 'multi', titulo: 'Tipo', opciones: () => [['rc', 'RC'], ['linea', 'Líneas']] },
     rc:         { tipo: 'texto', titulo: 'RC (uno o varios, separados por coma)', etiqueta: 'RC', lista: true, placeholder: 'Ej: RC_55591, RC_10243' },
     numero:     { tipo: 'texto', titulo: 'Número / ICCID (uno o varios, separados por coma)', etiqueta: 'Número / ICCID', lista: true, placeholder: 'Ej: 976989482, 8959502…' },
@@ -80,8 +80,8 @@ const FILTROS = {
     fechas:     { tipo: 'fechas', titulo: 'Período' },
     fechasAct:  { tipo: 'fechas', titulo: 'Fecha de activación' },
     fechaCorte: { tipo: 'fecha', titulo: 'Al día (vacío = hoy)', etiqueta: 'Al día' },
-    estadoHist: { tipo: 'multi', titulo: 'Estado a esa fecha', opciones: () => [['activa', 'Activa'], ['inactiva', 'Inactiva'], ['backup', 'Backup']] },
-    cambioHist: { tipo: 'multi', titulo: 'Tipo de cambio', opciones: () => [['activa', 'Pasó a activa'], ['inactiva', 'Pasó a inactiva'], ['backup', 'Pasó a backup']] },
+    estadoHist: { tipo: 'multi', titulo: 'Estado a esa fecha', opciones: () => [['activa', 'Activa'], ['inactiva', 'Inactiva'], ['backup', 'Backup'], ['sin_activar', 'Sin activar']] },
+    cambioHist: { tipo: 'multi', titulo: 'Tipo de cambio', opciones: () => [['activa', 'Pasó a activa'], ['inactiva', 'Pasó a inactiva'], ['backup', 'Pasó a backup'], ['sin_activar', 'Pasó a sin activar']] },
     automaticas:{ tipo: 'check', titulo: 'Incluir altas automáticas (sistema)' },
 };
 
@@ -357,9 +357,9 @@ const REPORTES = {
                     l.origen === 'reporte' ? formatearFecha(l.estado_desde) : formatearFechaHora(l.estado_desde),
                     _txt(l.rc_codigo), _txt(reg(l)), HIST_ORIGEN[l.origen] || _txt(l.origen)]),
                 resumenes: [
-                    { titulo: `Al ${formatearFecha(fecha)}`, columnas: ['Telefonía', 'Activas', 'Inactivas', 'Backup', 'Total'], numericas: [1, 2, 3, 4],
-                      filas: [...tels.map(t => [t, cuenta(t, 'activa'), cuenta(t, 'inactiva'), cuenta(t, 'backup'), cuenta(t)]),
-                              ['TOTAL', cuenta(null, 'activa'), cuenta(null, 'inactiva'), cuenta(null, 'backup'), cuenta()]] },
+                    { titulo: `Al ${formatearFecha(fecha)}`, columnas: ['Telefonía', 'Activas', 'Inactivas', 'Backup', 'Sin activar', 'Total'], numericas: [1, 2, 3, 4, 5],
+                      filas: [...tels.map(t => [t, cuenta(t, 'activa'), cuenta(t, 'inactiva'), cuenta(t, 'backup'), cuenta(t, 'sin_activar'), cuenta(t)]),
+                              ['TOTAL', cuenta(null, 'activa'), cuenta(null, 'inactiva'), cuenta(null, 'backup'), cuenta(null, 'sin_activar'), cuenta()]] },
                     _resumenPor('Por regional (activas)', filas.filter(l => l.estado === 'activa'), reg),
                 ],
             };

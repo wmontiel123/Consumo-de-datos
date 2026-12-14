@@ -5,7 +5,7 @@
 // Solo admin.
 // ════════════════════════════════════════════════════════════════
 
-const HIST_ESTADOS = { activa: 'Activa', inactiva: 'Inactiva', backup: 'Backup' };
+const HIST_ESTADOS = { activa: 'Activa', inactiva: 'Inactiva', backup: 'Backup', sin_activar: 'Sin activar' };
 const HIST_ORIGEN = { reporte: 'Reporte de consumo', inventario: 'Inventario' };
 const HIST_INICIO = '2026-06-01';
 const _MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
@@ -63,7 +63,7 @@ async function consultarHistorico() {
         };
         tarjetas.innerHTML = `<div class="hist-tarjetas-tit">Al ${formatearFecha(fecha)}${tel ? ' · ' + escHtml(tel) : ''}</div>` +
             tarjeta('Activas', 'activas', 'hist-activas') + tarjeta('Inactivas', 'inactivas', 'hist-inactivas') +
-            tarjeta('Backup', 'backup', 'hist-backup');
+            tarjeta('Backup', 'backup', 'hist-backup') + tarjeta('Sin activar (stock)', 'sin_activar', 'hist-sin-activar');
 
         // Por telefonía
         document.getElementById('histTituloTel').textContent = `Por telefonía · al ${formatearFecha(fecha)}`;
@@ -71,17 +71,17 @@ async function consultarHistorico() {
         const fila = (rs, t) => rs.find(r => _histTel(r.telefonia) === t) || {};
         const num = v => `<td class="num">${formatearNumero(v || 0)}</td>`;
         const difTd = v => `<td class="num ${v > 0 ? 'hist-sube' : v < 0 ? 'hist-baja' : ''}">${v > 0 ? '+' : ''}${formatearNumero(v)}</td>`;
-        const cab = `<thead><tr><th>Telefonía</th><th class="num">Activas</th><th class="num">Inactivas</th><th class="num">Backup</th>
+        const cab = `<thead><tr><th>Telefonía</th><th class="num">Activas</th><th class="num">Inactivas</th><th class="num">Backup</th><th class="num">Sin activar</th>
             ${b ? `<th class="num">Activas al ${formatearFecha(comp)}</th><th class="num">Diferencia</th>` : ''}</tr></thead>`;
         const cuerpo = tels.map(t => {
             const x = fila(a, t), y = b ? fila(b, t) : null;
-            return `<tr><td>${escHtml(t)}</td>${num(x.activas)}${num(x.inactivas)}${num(x.backup)}
+            return `<tr><td>${escHtml(t)}</td>${num(x.activas)}${num(x.inactivas)}${num(x.backup)}${num(x.sin_activar)}
                 ${b ? num(y.activas) + difTd((x.activas || 0) - (y.activas || 0)) : ''}</tr>`;
         }).join('');
-        const total = `<tr class="hist-total"><td>Total</td>${num(suma(a, 'activas'))}${num(suma(a, 'inactivas'))}${num(suma(a, 'backup'))}
+        const total = `<tr class="hist-total"><td>Total</td>${num(suma(a, 'activas'))}${num(suma(a, 'inactivas'))}${num(suma(a, 'backup'))}${num(suma(a, 'sin_activar'))}
             ${b ? num(suma(b, 'activas')) + difTd(suma(a, 'activas') - suma(b, 'activas')) : ''}</tr>`;
         tabla.innerHTML = cab + `<tbody>${tels.length ? cuerpo + total
-            : '<tr><td colspan="6" class="panel-empty">No hay líneas registradas a esa fecha.</td></tr>'}</tbody>`;
+            : '<tr><td colspan="7" class="panel-empty">No hay líneas registradas a esa fecha.</td></tr>'}</tbody>`;
 
         await _histCambios(b ? (comp < fecha ? comp : fecha) : null, b ? (comp < fecha ? fecha : comp) : null, tel);
     } catch (e) {
@@ -106,7 +106,7 @@ async function _histCambios(desde, hasta, tel) {
         .filter(r => !tel || _norm(r.telefonia) === _norm(tel));
     const cuenta = k => filas.filter(r => r.estado_nuevo === k).length;
     info.textContent = filas.length
-        ? `${formatearNumero(filas.length)} cambio(s): ${cuenta('activa')} a activa, ${cuenta('inactiva')} a inactiva, ${cuenta('backup')} a backup.` +
+        ? `${formatearNumero(filas.length)} cambio(s): ${cuenta('activa')} a activa, ${cuenta('inactiva')} a inactiva, ${cuenta('backup')} a backup, ${cuenta('sin_activar')} a sin activar.` +
           (filas.length > 300 ? ' Se muestran los últimos 300; el detalle completo sale en Reporte → "Altas y bajas entre fechas".' : '')
         : 'Sin cambios de estado entre esas fechas.';
     const ver = filas.slice(-300).reverse();

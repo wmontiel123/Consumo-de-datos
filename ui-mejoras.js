@@ -944,7 +944,7 @@ function engancharPanelSIM() {
                 caja.innerHTML = '<span class="panel-linea-txt">No está en el inventario.</span>';
                 return r;
             }
-            const desact = linea.estado === 'desactivada' || estadoOperativoLinea(linea) === 'desactivado';
+            const desact = linea.estado === 'desactivada' || ['desactivado', 'sin_activar'].includes(estadoOperativoLinea(linea));
             caja.innerHTML = `
                 <span class="panel-linea-txt">Inventario:
                     <span class="badge-estado ${LINEA_ESTADO_CLS[linea.estado] || ''}">${escHtml(ESTADO_HIST_LABEL[linea.estado] || linea.estado)}</span>
