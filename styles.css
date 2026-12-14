@@ -2550,3 +2550,6 @@ th.th-filtrada { background: #e2e5f3; }
     .hist-campos label, .hist-campos input, .hist-campos select { width: 100%; }
 }
 .hist-hoy { font-size: 12px; font-weight: 500; color: #6b7280; }
+.notif-parado { display: flex; flex-direction: column; gap: 3px; padding: 9px 11px; margin-bottom: 10px;
+    border-radius: 8px; background: #fee2e2; border: 1px solid #fca5a5; color: #7f1d1d; }
+.notif-parado b { color: #991b1b; }

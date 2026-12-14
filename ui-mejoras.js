@@ -1009,7 +1009,10 @@ async function avisoReportesIncompletos(force = false) {
     const hay = _notifItems.length > 0;
     document.getElementById('notifAlerta').hidden = !hay;
     btn.classList.toggle('con-avisos', hay);
-    btn.title = hay ? `Notificaciones: ${_notifItems.length} reporte(s) incompleto(s) o faltante(s)` : 'Notificaciones: sin avisos';
+    const parado = _notifItems.some(r => r.estado === 'sin_carga');
+    btn.title = !hay ? 'Notificaciones: sin avisos'
+        : parado ? 'Notificaciones: el bot no está cargando reportes'
+        : `Notificaciones: ${_notifItems.length} reporte(s) incompleto(s) o faltante(s)`;
     if (!document.getElementById('panelNotif').hidden) _pintarNotificaciones();
 }
 
@@ -1017,17 +1020,21 @@ function _pintarNotificaciones() {
     const panel = document.getElementById('panelNotif');
     const fecha = f => { const [a, m, d] = String(f).split('-'); return `${d}/${m}/${a}`; };
     const fmt = n => formatearNumero(n);
-    const items = _notifItems.map(r => r.estado === 'falta'
+    const parado = _notifItems.find(r => r.estado === 'sin_carga');
+    const items = _notifItems.filter(r => r.estado !== 'sin_carga').map(r => r.estado === 'falta'
         ? `<li class="notif-falta"><b>${escHtml(r.telefonia)} ${fecha(r.fecha)}</b><span>No se cargó el reporte (lo normal son ~${fmt(r.esperadas)} líneas).</span></li>`
         : `<li class="notif-incompleto"><b>${escHtml(r.telefonia)} ${fecha(r.fecha)}</b><span>${fmt(r.filas)} de ~${fmt(r.esperadas)} líneas (incompleto).</span></li>`);
     panel.innerHTML = `<div class="notif-cab"><strong>Notificaciones</strong>
             <button type="button" class="notif-cerrar" onclick="cerrarNotificaciones()" aria-label="Cerrar">✕</button></div>` +
+        (parado ? `<div class="notif-parado"><b>🛑 El bot no está cargando reportes</b>
+            <span>El último día cargado es el ${fecha(parado.fecha)}: faltan ${fmt(parado.filas)} día(s) de todas las operadoras.
+            Revisá el equipo del bot (que esté prendido, con sesión y descargando los archivos).</span></div>` : '') +
         (items.length
             ? `<div class="notif-tit">⚠️ Reportes de consumo incompletos o faltantes (últimos 7 días)</div>
                <ul class="notif-lista">${items.join('')}</ul>
                <div class="notif-pie">Conseguí el archivo completo y dejalo en la carpeta de la operadora en el equipo del bot:
                se carga solo lo que falta. El aviso se va cuando el día queda completo.</div>`
-            : '<div class="notif-vacio">✅ Sin avisos: los reportes de consumo de los últimos 7 días están completos.</div>');
+            : parado ? '' : '<div class="notif-vacio">✅ Sin avisos: los reportes de consumo de los últimos 7 días están completos.</div>');
 }
 
 function abrirNotificaciones(ev) {
