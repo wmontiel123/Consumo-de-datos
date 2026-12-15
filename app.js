@@ -4591,7 +4591,7 @@ async function aplicarCambioLineas(plan, codigo, slot) {
     if (plan.asignar) {
         const l = plan.asignar;
         const { error } = await window.clienteSupabase.from('lineas')
-            .update({ estado: 'asignada', rc_codigo: codigo, sim_slot: slot })
+            .update({ estado: 'asignada', rc_codigo: codigo, sim_slot: slot, linea_inactiva: false })
             .eq('id', l.id);
         if (error) console.warn('⚠️ No se pudo asignar la línea nueva:', error.message);
         else await registrarEstado('linea', refLinea(l), l.estado, 'asignada', motivo);
@@ -5433,6 +5433,7 @@ function renderTotalesInventario() {
     const activas = lista.filter(l => estadoOperativoLinea(l) === 'activo').length;
     const desact  = lista.filter(l => estadoOperativoLinea(l) === 'desactivado').length;
     const backups = lista.filter(l => estadoOperativoLinea(l) === 'backup').length;
+    const sinActivar = lista.filter(l => estadoOperativoLinea(l) === 'sin_activar').length;
     const asigActivas = lista.filter(l => l.estado === 'asignada' && estadoOperativoLinea(l) === 'activo').length;
     const disponibles = lista.filter(l => l.estado === 'disponible').length;
     const num = n => lista.length ? formatearNumero(n) : '…';
@@ -5447,6 +5448,7 @@ function renderTotalesInventario() {
             ${tarjeta('inv-total-asig-act', 'Asignadas y activas', asigActivas, 'asignada', 'activo')}
             ${tarjeta('inv-total-disp', 'Disponibles', disponibles, 'disponible')}
             ${tarjeta('inv-total-backup', 'Backup', backups, '', 'backup')}
+            ${tarjeta('inv-total-sin-activar', 'Sin activar', sinActivar, '', 'sin_activar')}
         </div></div>`;
 }
 
@@ -5595,14 +5597,15 @@ function filtrarSinRC() {
 // Estado de la columna "Línea": sigue al inventario, no a los reportes del operador
 // (los reportes no cambian el estado de las líneas; se activan / desactivan a mano):
 //   desactivado → desactivada en el inventario, o asignada marcada como línea inactiva
-//   sin_activar → disponible (stock) que nadie activó a mano: no cuenta como activa
-//                 hasta que se la activa o se le asigna un RC
+//   sin_activar → disponible recién cargada (marca linea_inactiva, la pone la base al
+//                 dar de alta): no cuenta como activa ni como desactivada hasta que
+//                 se la activa a mano o se le asigna un RC
 //   backup      → marcada como backup (y no desactivada)
 //   activo      → asignada, o disponible activada a mano
 // Mismo criterio en la base: _estado_historico() (scripts/linea_sin_activar.sql).
 function estadoOperativoLinea(l) {
     if (l.estado === 'desactivada') return 'desactivado';
-    if (l.estado === 'disponible' && !l.backup && (l.linea_inactiva || !l.activa_manual)) return 'sin_activar';
+    if (l.estado === 'disponible' && !l.backup && l.linea_inactiva) return 'sin_activar';
     if (l.linea_inactiva) return 'desactivado';
     return l.backup ? 'backup' : 'activo';
 }
@@ -6018,7 +6021,7 @@ async function guardarAltaRC() {
             const linea = buscarLineaInventario(s.numero, s.iccid);
             if (!linea) continue;
             const { error: lErr } = await window.clienteSupabase.from('lineas')
-                .update({ estado: 'asignada', rc_codigo: codigo, sim_slot: s.slot })
+                .update({ estado: 'asignada', rc_codigo: codigo, sim_slot: s.slot, linea_inactiva: false })
                 .eq('id', linea.id);
             if (lErr) console.warn('⚠️ No se pudo asignar la línea:', lErr.message);
             else await registrarEstado('linea', linea.numero || linea.iccid, linea.estado, 'asignada', `Asignada a ${codigo}`);
@@ -6061,6 +6064,7 @@ async function crearLineaInventario({ numero, iccid, telefonia, observacion = nu
         iccid,
         telefonia,
         estado:      rc ? 'asignada' : 'disponible',
+        linea_inactiva: !rc,      // disponible recién cargada → "Sin activar"
         rc_codigo:   rc,
         sim_slot:    slot,
         observacion,
