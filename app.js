@@ -4645,10 +4645,12 @@ async function solicitarEstadoLinea(accion, numero, iccid) {
         await enviarSolicitud(accion === 'activar' ? 'activar_linea' : 'desactivar_linea', {
             numero: numero || null, iccid: iccid || null, rc: dev?.codigo || null, motivo: motivo.trim() || null,
         });
-        // Aviso por mail a los aprobadores (si falla, la solicitud igual queda guardada)
+        // Aviso por mail a los aprobadores y ticket en Zammad; después, ítem en la cola de
+        // Automation Anywhere (lleva el número de ticket). Si algo falla la solicitud igual queda guardada.
         window.clienteSupabase.functions.invoke('solicitud-usuario', { body: { accion: 'aviso_solicitud_linea' } })
             .then(({ error }) => { if (error) console.warn('⚠️ No se pudo enviar el aviso por mail:', error.message); })
-            .catch(e => console.warn('⚠️ No se pudo enviar el aviso por mail:', e.message));
+            .catch(e => console.warn('⚠️ No se pudo enviar el aviso por mail:', e.message))
+            .then(() => enviarColaAA());
         if (typeof avisoBreve === 'function') avisoBreve(`✅ Solicitud de ${verbo} enviada`);
         else alert(`✅ Solicitud de ${verbo} enviada.`);
         if (esAdmin()) cargarSolicitudesLineas();
@@ -4657,8 +4659,22 @@ async function solicitarEstadoLinea(accion, numero, iccid) {
     }
 }
 
+// Manda a la cola de Automation Anywhere las solicitudes que todavía no están (Edge Function cola-aa)
+async function enviarColaAA() {
+    try {
+        const { data, error } = await window.clienteSupabase.functions.invoke('cola-aa', { body: {} });
+        if (error) throw error;
+        (data?.resultado || []).filter(r => !r.ok)
+            .forEach(r => console.warn(`⚠️ Cola AA, solicitud ${r.solicitud}:`, r.error));
+    } catch (e) {
+        console.warn('⚠️ No se pudo agregar a la cola de Automation Anywhere:', e.message);
+    }
+    if (esAdmin()) cargarSolicitudesLineas();
+}
+
 // ── Solicitudes pendientes de activar / desactivar líneas (solo admin, pestaña Activaciones) ──
 let solicitudesLineas = [];
+let colaAAPorSolicitud = new Map();
 
 async function cargarSolicitudesLineas() {
     const caja = document.getElementById('solicitudesLineas');
@@ -4669,6 +4685,12 @@ async function cargarSolicitudesLineas() {
         .order('creado_at', { ascending: true });
     if (error) { console.warn('⚠️ No se pudieron leer las solicitudes:', error.message); caja.style.display = 'none'; return; }
     solicitudesLineas = data || [];
+    colaAAPorSolicitud = new Map();
+    if (solicitudesLineas.length) {
+        const { data: cola } = await window.clienteSupabase.from('cola_aa')
+            .select('solicitud_id,estado,ticket,error').in('solicitud_id', solicitudesLineas.map(s => s.id));
+        (cola || []).forEach(c => colaAAPorSolicitud.set(c.solicitud_id, c));
+    }
     renderSolicitudesLineas();
 }
 
@@ -4687,7 +4709,7 @@ function renderSolicitudesLineas() {
         <div class="table-header-row"><h2>Solicitudes pendientes (${solicitudesLineas.length})</h2></div>
         <div class="historial-sim-lista">
         <table class="panel-historial">
-            <thead><tr><th>Fecha</th><th>Pide</th><th>Línea</th><th>RC</th><th>Usuario</th><th>Motivo</th><th>Acción</th></tr></thead>
+            <thead><tr><th>Fecha</th><th>Pide</th><th>Línea</th><th>RC</th><th>Usuario</th><th>Motivo</th><th>Bot AA</th><th>Acción</th></tr></thead>
             <tbody>${solicitudesLineas.map(s => {
                 const d = s.datos || {};
                 const act = s.tipo === 'activar_linea';
@@ -4698,6 +4720,7 @@ function renderSolicitudesLineas() {
                     <td>${d.rc ? `<span class="link-num" onclick="abrirPanelRC(this.textContent)">${escHtml(d.rc)}</span>` : '-'}</td>
                     <td>${escHtml(s.usuario)}</td>
                     <td>${escHtml(d.motivo) || '-'}</td>
+                    <td>${badgeColaAA(s.id)}</td>
                     <td class="td-acciones-linea">
                         <button class="btn-linea btn-linea-activar" onclick="resolverSolicitudLinea(${s.id}, true)">Aprobar</button>
                         <button class="btn-linea btn-linea-desactivar" onclick="resolverSolicitudLinea(${s.id}, false)">Rechazar</button>
@@ -4706,6 +4729,13 @@ function renderSolicitudesLineas() {
             }).join('')}</tbody>
         </table>
         </div>`;
+}
+
+function badgeColaAA(id) {
+    const c = colaAAPorSolicitud.get(id);
+    if (!c) return `<button type="button" class="btn-linea" onclick="enviarColaAA()" title="Todavía no está en la cola del bot. Clic para enviarla">⏳ Enviar</button>`;
+    if (c.estado === 'enviado') return `<span class="badge-estado badge-activo" title="En la cola de Automation Anywhere${c.ticket ? ' · ticket ' + escHtml(c.ticket) : ''}">✓ En cola</span>`;
+    return `<button type="button" class="btn-linea btn-linea-desactivar" onclick="enviarColaAA()" title="${escHtml(c.error || 'Error')}. Clic para reintentar">⚠️ Reintentar</button>`;
 }
 
 // Aprobar: cambia el estado de la línea en el inventario y marca la solicitud.
