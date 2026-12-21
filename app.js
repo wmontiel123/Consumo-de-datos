@@ -6477,3 +6477,103 @@ async function borrarEscaneo(fila, li) {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciarLectorIccid);
 else iniciarLectorIccid();
+
+// ── Cambiar la contraseña estando logueado ─────────────────────────
+// La valida la base (cambiar_mi_password): contraseña actual, bloqueo por
+// intentos y las mismas reglas que el reseteo. El usuario sale del JWT.
+const PWD_ERRORES = {
+    ACTUAL_INCORRECTA: 'La contraseña actual no es correcta.',
+    BLOQUEADO: 'Demasiados intentos fallidos. Probá de nuevo en 15 minutos.',
+    PASSWORD_DEBIL: 'La contraseña nueva no cumple las reglas.',
+    PASSWORD_CONTIENE_USUARIO: 'La contraseña nueva no puede contener tu usuario.',
+    PASSWORD_REPETIDA: 'La contraseña nueva tiene que ser distinta de la actual.',
+    SIN_SESION: 'Tu sesión venció. Volvé a ingresar.',
+};
+
+function _reglasPassword() {
+    const n = document.getElementById('pwdNueva').value;
+    const r = document.getElementById('pwdRepetir').value;
+    const u = (usuarioActual || '').toLowerCase();
+    return {
+        largo: n.length >= 12 && n.length <= 128,
+        letra: /[A-Za-z]/.test(n),
+        numero: /[0-9]/.test(n),
+        simbolo: /[^A-Za-z0-9]/.test(n),
+        usuario: n.length > 0 && !(u && n.toLowerCase().includes(u)),
+        iguales: n.length > 0 && n === r,
+    };
+}
+
+function _actualizarReglasPassword() {
+    const reglas = _reglasPassword();
+    document.querySelectorAll('#pwdReglas li').forEach(li => li.classList.toggle('ok', !!reglas[li.dataset.regla]));
+    const actual = document.getElementById('pwdActual').value;
+    document.getElementById('pwdBtn').disabled = !actual || !Object.values(reglas).every(Boolean);
+}
+
+function _estadoPassword(tipo, texto) {
+    const el = document.getElementById('pwdEstado');
+    el.className = 'pwd-estado ' + tipo;
+    el.textContent = texto;
+    el.style.display = texto ? '' : 'none';
+}
+
+function mostrarCamposPassword(ver) {
+    ['pwdActual', 'pwdNueva', 'pwdRepetir'].forEach(id => { document.getElementById(id).type = ver ? 'text' : 'password'; });
+}
+
+function abrirCambioPassword() {
+    const form = document.getElementById('formPassword');
+    form.reset();
+    mostrarCamposPassword(false);
+    document.getElementById('pwdUsuario').value = usuarioActual || '';
+    _estadoPassword('', '');
+    form.querySelectorAll('input').forEach(i => { i.disabled = false; });
+    _actualizarReglasPassword();
+    document.getElementById('modalPassword').style.display = 'flex';
+    document.getElementById('pwdActual').focus();
+}
+
+function cerrarCambioPassword() {
+    document.getElementById('formPassword').reset();
+    document.getElementById('modalPassword').style.display = 'none';
+}
+
+async function guardarCambioPassword(ev) {
+    ev.preventDefault();
+    if (!Object.values(_reglasPassword()).every(Boolean)) return;
+    const btn = document.getElementById('pwdBtn');
+    btn.disabled = true; btn.textContent = 'Guardando…';
+    _estadoPassword('', '');
+    try {
+        const { data, error } = await window.clienteSupabase.rpc('cambiar_mi_password', {
+            p_actual: document.getElementById('pwdActual').value,
+            p_nueva: document.getElementById('pwdNueva').value,
+        });
+        if (error) throw error;
+        if (!data?.ok) {
+            _estadoPassword('error', PWD_ERRORES[data?.error] || 'No se pudo cambiar la contraseña.');
+            if (data?.error === 'ACTUAL_INCORRECTA') { const a = document.getElementById('pwdActual'); a.value = ''; a.focus(); }
+            return;
+        }
+        document.getElementById('formPassword').reset();
+        document.querySelectorAll('#formPassword input').forEach(i => { i.disabled = true; });
+        const otras = data.sesiones_cerradas
+            ? ` Se cerraron ${data.sesiones_cerradas} sesión(es) abiertas en otros equipos.` : '';
+        _estadoPassword('ok', '✓ Contraseña cambiada. La próxima vez ingresá con la nueva.' + otras);
+        btn.textContent = 'Guardar contraseña';
+        btn.disabled = true;
+        return;
+    } catch (e) {
+        _estadoPassword('error', 'No se pudo conectar con el servidor. Probá de nuevo.');
+    } finally {
+        if (btn.textContent === 'Guardando…') { btn.textContent = 'Guardar contraseña'; _actualizarReglasPassword(); }
+    }
+}
+
+document.addEventListener('input', e => {
+    if (e.target.closest && e.target.closest('#formPassword')) _actualizarReglasPassword();
+});
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.getElementById('modalPassword')?.style.display === 'flex') cerrarCambioPassword();
+});

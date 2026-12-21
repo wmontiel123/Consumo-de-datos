@@ -2559,3 +2559,21 @@ th.th-filtrada { background: #e2e5f3; }
 .hist-est-sin_activar { background: #f3f4f6; color: #374151; border: 1px dashed #9ca3af; }
 @media (max-width: 1000px) { .hist-tarjetas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .hist-tarjetas { grid-template-columns: 1fr; } }
+
+/* Cambiar contraseña (botón de la llave junto a Salir) */
+.btn-pwd { right: 96px; }
+#btnNotif { right: 138px; }
+.pwd-mostrar { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #4b5563; margin: 4px 0 10px; cursor: pointer; }
+.pwd-mostrar input { width: auto; margin: 0; }
+.pwd-reglas { list-style: none; margin: 0 0 12px; padding: 0; font-size: 12.5px; color: #6b7280; display: grid; gap: 3px; }
+.pwd-reglas li::before { content: '○'; display: inline-block; width: 18px; color: #9ca3af; }
+.pwd-reglas li.ok { color: #047857; }
+.pwd-reglas li.ok::before { content: '✓'; color: #059669; font-weight: 700; }
+#pwdBtn:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+.pwd-estado { font-size: 13px; padding: 8px 10px; border-radius: 8px; margin-bottom: 10px; }
+.pwd-estado.error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.pwd-estado.ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+@media (max-width: 760px) {
+    .btn-pwd { right: 88px; }
+    #btnNotif { right: 124px; }
+}

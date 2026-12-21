@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Consulta de Consumo de Datos</title>
-    <link rel="stylesheet" href="styles.css?v=20261221b">
+    <link rel="stylesheet" href="styles.css?v=20261221c">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
     <style>
         .btn-ayuda {
@@ -192,6 +192,9 @@
             <span class="notif-alerta" id="notifAlerta" hidden>!</span>
         </button>
         <div id="panelNotif" class="panel-notif no-print" role="dialog" aria-label="Notificaciones" hidden></div>
+        <button type="button" id="btnCambiarPwd" class="btn-notif btn-pwd no-print" onclick="abrirCambioPassword()" title="Cambiar contraseña" aria-label="Cambiar contraseña">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></svg>
+        </button>
         <button class="btn-logout" onclick="cerrarSesion()">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             Salir
@@ -1184,6 +1187,45 @@
     </div>
 
     <!-- Modal Solicitar Carga de Saldo -->
+    <!-- Cambiar la contraseña estando logueado (función cambiar_mi_password) -->
+    <div id="modalPassword" class="import-modal-overlay" style="display:none;z-index:2500" onclick="if (event.target === this) cerrarCambioPassword()">
+        <div class="import-modal-card" style="max-width:420px">
+            <div class="import-modal-header">
+                <h3 style="display:flex;align-items:center;gap:8px">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></svg>
+                    Cambiar contraseña
+                </h3>
+                <button class="import-close" onclick="cerrarCambioPassword()">✕</button>
+            </div>
+            <form class="import-modal-body" id="formPassword" onsubmit="guardarCambioPassword(event)" autocomplete="on">
+                <input type="text" id="pwdUsuario" autocomplete="username" hidden>
+                <div class="filter-group">
+                    <label for="pwdActual">Contraseña actual</label>
+                    <input type="password" id="pwdActual" autocomplete="current-password" maxlength="128" required>
+                </div>
+                <div class="filter-group">
+                    <label for="pwdNueva">Contraseña nueva</label>
+                    <input type="password" id="pwdNueva" autocomplete="new-password" maxlength="128" required>
+                </div>
+                <div class="filter-group">
+                    <label for="pwdRepetir">Repetir la contraseña nueva</label>
+                    <input type="password" id="pwdRepetir" autocomplete="new-password" maxlength="128" required>
+                </div>
+                <label class="pwd-mostrar"><input type="checkbox" id="pwdMostrar" onchange="mostrarCamposPassword(this.checked)"> Mostrar contraseñas</label>
+                <ul class="pwd-reglas" id="pwdReglas">
+                    <li data-regla="largo">Al menos 12 caracteres</li>
+                    <li data-regla="letra">Una letra</li>
+                    <li data-regla="numero">Un número</li>
+                    <li data-regla="simbolo">Un símbolo (por ejemplo ! # $ . -)</li>
+                    <li data-regla="usuario">Que no contenga tu usuario</li>
+                    <li data-regla="iguales">Las dos contraseñas nuevas coinciden</li>
+                </ul>
+                <div id="pwdEstado" class="pwd-estado" style="display:none"></div>
+                <button type="submit" class="btn-import-go" id="pwdBtn" disabled>Guardar contraseña</button>
+            </form>
+        </div>
+    </div>
+
     <div id="modalSaldo" class="import-modal-overlay" style="display:none;z-index:2500" onclick="cerrarModalSaldoOverlay(event)">
         <div class="import-modal-card">
             <div class="import-modal-header">
@@ -1219,9 +1261,9 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261221b"></script>
-    <script src="exportar.js?v=20261221b"></script>
-    <script src="ui-mejoras.js?v=20261221b"></script>
-    <script src="historico.js?v=20261221b"></script>
+    <script src="app.js?v=20261221c"></script>
+    <script src="exportar.js?v=20261221c"></script>
+    <script src="ui-mejoras.js?v=20261221c"></script>
+    <script src="historico.js?v=20261221c"></script>
 </body>
 </html>
