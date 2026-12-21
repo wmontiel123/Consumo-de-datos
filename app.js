@@ -2905,21 +2905,20 @@ function cambiarVista(vista) {
 
 // ── VISTA LÍNEAS (vista_lineas_estado) ────────────────────────────
 
-// Agrega los mismos filtros de filtrosLineas() a una query ya iniciada
-// Usa estado_operador (columna expuesta por vista_lineas_estado).
-// El import sincroniza estado_operador='desactivado' al marcar líneas de baja.
+// Agrega los filtros de telefonía y búsqueda de filtrosLineas() a una query ya iniciada.
+// El filtro de Estado NO va a la base: se aplica acá con getEstadoSIM(), el mismo criterio
+// del badge de la columna Estado (inventario de líneas + estados SIM + reporte del operador).
+// Antes filtraba por estado_operador y mostraba como "Activo" líneas desactivadas en el inventario.
 function _aplicarFiltrosLineasQuery(q, f) {
     if (f.telefonia) q = q.eq('telefonia', f.telefonia);
     if (f.buscar) q = q.or(`numero.ilike.%${f.buscar}%,imei.ilike.%${f.buscar}%,rc.ilike.%${f.buscar}%,observacion.ilike.%${f.buscar}%`);
-    if (f.estado === 'activo') {
-        // NULL se trata como activo; excluir desactiv* y baja
-        q = q.or('estado_operador.is.null,and(estado_operador.not.ilike.*desactiv*,estado_operador.neq.baja)');
-    }
-    if (f.estado === 'desactivado') {
-        // Líneas marcadas como desactivado (estado_operador sincronizado por el import)
-        q = q.or('estado_operador.ilike.*desactiv*,estado_operador.eq.baja');
-    }
     return q;
+}
+
+// ¿La fila cumple el filtro de Estado? (mismo criterio que el badge)
+function _cumpleEstadoLinea(r, estado) {
+    if (!estado) return true;
+    return estadoSimple(getEstadoSIM(r)) === estado;
 }
 
 // Consulta los totales de MB para el label de la pestaña Líneas
@@ -2936,7 +2935,7 @@ async function consultarTotalesLineasBD() {
         q = _aplicarFiltrosLineasQuery(q, f).range(desde, desde + 999);
         const { data, error } = await q;
         if (error) { console.warn('⚠️ totales líneas:', error.message); return null; }
-        (data || []).forEach(r => {
+        (data || []).filter(r => _cumpleEstadoLinea(r, f.estado)).forEach(r => {
             const m = parseFloat(r.consumo_mes_mb) || 0;
             mes   += m;
             total += parseFloat(r.consumo_total_mb) || 0;
@@ -2970,14 +2969,32 @@ function filtrosLineas() {
 
 async function consultarLineasBD() {
     const f = filtrosLineas();
+    const ordenar = q => {
+        q = q.order(sortLineasBD.col, { ascending: sortLineasBD.dir === 'asc', nullsFirst: false });
+        if (sortLineasBD.col !== 'numero') q = q.order('numero', { ascending: true, nullsFirst: false });
+        return q.order('imei', { ascending: true });
+    };
+    const from = (paginaLineasBD - 1) * ITEMS_POR_PAGINA;
+    if (f.estado) {
+        // Filtro de Estado: se traen todas las líneas (ya ordenadas) y se filtran acá
+        const todas = [];
+        for (let desde = 0; ; desde += 1000) {
+            const q = ordenar(_aplicarFiltrosLineasQuery(window.clienteSupabase.from('vista_lineas_estado').select('*'), f))
+                .range(desde, desde + 999);
+            const { data, error } = await q;
+            if (error) throw error;
+            todas.push(...(data || []));
+            if (!data || data.length < 1000) break;
+        }
+        const filtradas = todas.filter(r => _cumpleEstadoLinea(r, f.estado));
+        const pagina = filtradas.slice(from, from + ITEMS_POR_PAGINA);
+        await agregarDisponibleLineas(pagina);
+        return { data: pagina, count: filtradas.length };
+    }
     let q = window.clienteSupabase
         .from('vista_lineas_estado')
         .select('*', { count: 'exact' });
-    q = _aplicarFiltrosLineasQuery(q, f);
-    const from = (paginaLineasBD - 1) * ITEMS_POR_PAGINA;
-    q = q.order(sortLineasBD.col, { ascending: sortLineasBD.dir === 'asc', nullsFirst: false });
-    if (sortLineasBD.col !== 'numero') q = q.order('numero', { ascending: true, nullsFirst: false });
-    q = q.order('imei', { ascending: true }).range(from, from + ITEMS_POR_PAGINA - 1);
+    q = ordenar(_aplicarFiltrosLineasQuery(q, f)).range(from, from + ITEMS_POR_PAGINA - 1);
     const { data, error, count } = await q;
     if (error) throw error;
     await agregarDisponibleLineas(data || []);
