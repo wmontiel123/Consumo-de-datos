@@ -6,7 +6,9 @@ let usuarioActual = '';
 let _sesionActiva = false;
 
 // Helpers de rol
-function esViewer() { return rolActual === 'viewer'; }
+// solo_vista ve lo mismo que un viewer, pero no puede hacer solicitudes (scripts/rol_solo_vista.sql)
+function esViewer() { return rolActual === 'viewer' || rolActual === 'solo_vista'; }
+function puedeSolicitar() { return rolActual !== 'solo_vista'; }
 function esAdmin()  { return rolActual === 'admin'; }
 
 // Colapsa todos los estados no-desactivado a 'activo' (para viewer y stats)
@@ -467,7 +469,7 @@ async function restaurarSesion() {
             return;
         }
         const { data: perfil, error } = await window.clienteSupabase.rpc('mi_perfil');
-        if (!error && perfil?.usuario && ['admin', 'viewer'].includes(perfil.rol)) {
+        if (!error && perfil?.usuario && ['admin', 'viewer', 'solo_vista'].includes(perfil.rol)) {
             _activarSesion(perfil.usuario, perfil.rol);
         } else {
             await window.clienteSupabase.auth.signOut();
@@ -4089,7 +4091,7 @@ async function abrirPanelRC(codigo) {
                 ${renderHistorialSIM(historialData)}
             </div>
 
-            <div class="panel-section">
+            ${puedeSolicitar() ? `<div class="panel-section">
                 <div class="panel-section-title">Acciones</div>
                 <div class="panel-actions">
                 ${esViewer() ? `
@@ -4103,7 +4105,7 @@ async function abrirPanelRC(codigo) {
                     ${hasSim2 ? `<button class="btn-panel btn-panel-cambiar" onclick="abrirCambiarSIM('${safeCode}','sim2')">🔄 Solicitar Cambio SIM 2</button>` : ''}
                 `}
                 </div>
-            </div>
+            </div>` : ''}
         `;
 
         crearChartPanelRC(consumoData, sim1n, sim1i, sim2n, sim2i);
@@ -4235,10 +4237,10 @@ async function abrirPanelSIM(numero, imei = null) {
             <div class="panel-section">
                 <div class="panel-section-title">Acciones</div>
                 <div class="panel-actions">
-                    <button class="btn-panel btn-panel-activar"    onclick="solicitarEstadoLinea('activar', '${m2m ? '' : n}', '${i}')">🟢 Solicitar Activación</button>
+                    ${puedeSolicitar() ? `<button class="btn-panel btn-panel-activar"    onclick="solicitarEstadoLinea('activar', '${m2m ? '' : n}', '${i}')">🟢 Solicitar Activación</button>
                     <button class="btn-panel btn-panel-desactivar" onclick="solicitarEstadoLinea('desactivar', '${m2m ? '' : n}', '${i}')">🔴 Solicitar Desactivación</button>
                     <button class="btn-panel btn-panel-cambiar" onclick="solicitarReemplazoSIM('${m2m ? '' : n}', '${i}')">🔄 Solicitar Reemplazo de SIM</button>
-                    <button class="btn-panel btn-panel-saldo" onclick="solicitarCargaSaldo('${id}')">💳 Solicitar Saldo</button>
+                    <button class="btn-panel btn-panel-saldo" onclick="solicitarCargaSaldo('${id}')">💳 Solicitar Saldo</button>` : ''}
                     <button class="btn-panel btn-panel-cambiar" onclick="irALineasFiltrado('${id}')">📋 Ver en Líneas</button>
                     <button class="btn-panel btn-panel-cambiar" onclick="irAConsumoFiltrado('${id}')">📊 Ver en Consumo</button>
                 </div>
