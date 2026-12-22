@@ -2580,3 +2580,13 @@ th.th-filtrada { background: #e2e5f3; }
 
 /* Histórico para un viewer: tres tarjetas (sin Backup) */
 @media (min-width: 1001px) { .hist-tarjetas.sin-backup { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Gestiones con la telefonía y modal de correos */
+.gestion-mensaje { margin-top: 4px; font-size: 12px; color: #6b7280; overflow-wrap: anywhere; }
+.mails-ayuda { margin: 0 0 12px; font-size: 13px; color: #4b5563; }
+#modalMails .filter-group { margin-bottom: 12px; }
+#modalMails textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; font-size: 13px; resize: vertical; }
+.mails-estado { min-height: 18px; margin-bottom: 12px; font-size: 12px; color: #6b7280; }
+.mails-estado-error { color: #b91c1c; }
+.mails-botones { display: flex; align-items: center; gap: 12px; }
+.mails-botones .btn-import-go { flex: 1; margin: 0; }

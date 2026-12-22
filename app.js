@@ -4667,12 +4667,11 @@ async function solicitarEstadoLinea(accion, numero, iccid) {
         await enviarSolicitud(accion === 'activar' ? 'activar_linea' : 'desactivar_linea', {
             numero: numero || null, iccid: iccid || null, rc: dev?.codigo || null, motivo: motivo.trim() || null,
         });
-        // Aviso por mail a los aprobadores y ticket en Zammad; después, ítem en la cola de
-        // Automation Anywhere (lleva el número de ticket). Si algo falla la solicitud igual queda guardada.
+        // Aviso por mail a los aprobadores y ticket en Zammad (si falla, la solicitud igual queda guardada).
+        // El bot / correo a la telefonía sale recién cuando un admin la aprueba.
         window.clienteSupabase.functions.invoke('solicitud-usuario', { body: { accion: 'aviso_solicitud_linea' } })
             .then(({ error }) => { if (error) console.warn('⚠️ No se pudo enviar el aviso por mail:', error.message); })
-            .catch(e => console.warn('⚠️ No se pudo enviar el aviso por mail:', e.message))
-            .then(() => enviarColaAA());
+            .catch(e => console.warn('⚠️ No se pudo enviar el aviso por mail:', e.message));
         if (typeof avisoBreve === 'function') avisoBreve(`✅ Solicitud de ${verbo} enviada`);
         else alert(`✅ Solicitud de ${verbo} enviada.`);
         if (esAdmin()) cargarSolicitudesLineas();
@@ -4681,22 +4680,8 @@ async function solicitarEstadoLinea(accion, numero, iccid) {
     }
 }
 
-// Manda a la cola de Automation Anywhere las solicitudes que todavía no están (Edge Function cola-aa)
-async function enviarColaAA() {
-    try {
-        const { data, error } = await window.clienteSupabase.functions.invoke('cola-aa', { body: {} });
-        if (error) throw error;
-        (data?.resultado || []).filter(r => !r.ok)
-            .forEach(r => console.warn(`⚠️ Cola AA, solicitud ${r.solicitud}:`, r.error));
-    } catch (e) {
-        console.warn('⚠️ No se pudo agregar a la cola de Automation Anywhere:', e.message);
-    }
-    if (esAdmin()) cargarSolicitudesLineas();
-}
-
 // ── Solicitudes pendientes de activar / desactivar líneas (solo admin, pestaña Activaciones) ──
 let solicitudesLineas = [];
-let colaAAPorSolicitud = new Map();
 
 async function cargarSolicitudesLineas() {
     const caja = document.getElementById('solicitudesLineas');
@@ -4707,12 +4692,6 @@ async function cargarSolicitudesLineas() {
         .order('creado_at', { ascending: true });
     if (error) { console.warn('⚠️ No se pudieron leer las solicitudes:', error.message); caja.style.display = 'none'; return; }
     solicitudesLineas = data || [];
-    colaAAPorSolicitud = new Map();
-    if (solicitudesLineas.length) {
-        const { data: cola } = await window.clienteSupabase.from('cola_aa')
-            .select('solicitud_id,estado,ticket,error').in('solicitud_id', solicitudesLineas.map(s => s.id));
-        (cola || []).forEach(c => colaAAPorSolicitud.set(c.solicitud_id, c));
-    }
     renderSolicitudesLineas();
 }
 
@@ -4731,7 +4710,7 @@ function renderSolicitudesLineas() {
         <div class="table-header-row"><h2>Solicitudes pendientes (${solicitudesLineas.length})</h2></div>
         <div class="historial-sim-lista">
         <table class="panel-historial">
-            <thead><tr><th>Fecha</th><th>Pide</th><th>Línea</th><th>RC</th><th>Usuario</th><th>Motivo</th><th>Bot AA</th><th>Acción</th></tr></thead>
+            <thead><tr><th>Fecha</th><th>Pide</th><th>Línea</th><th>RC</th><th>Usuario</th><th>Motivo</th><th>Acción</th></tr></thead>
             <tbody>${solicitudesLineas.map(s => {
                 const d = s.datos || {};
                 const act = s.tipo === 'activar_linea';
@@ -4742,7 +4721,6 @@ function renderSolicitudesLineas() {
                     <td>${d.rc ? `<span class="link-num" onclick="abrirPanelRC(this.textContent)">${escHtml(d.rc)}</span>` : '-'}</td>
                     <td>${escHtml(s.usuario)}</td>
                     <td>${escHtml(d.motivo) || '-'}</td>
-                    <td>${badgeColaAA(s.id)}</td>
                     <td class="td-acciones-linea">
                         <button class="btn-linea btn-linea-activar" onclick="resolverSolicitudLinea(${s.id}, true)">Aprobar</button>
                         <button class="btn-linea btn-linea-desactivar" onclick="resolverSolicitudLinea(${s.id}, false)">Rechazar</button>
@@ -4753,11 +4731,151 @@ function renderSolicitudesLineas() {
         </div>`;
 }
 
-function badgeColaAA(id) {
-    const c = colaAAPorSolicitud.get(id);
-    if (!c) return `<button type="button" class="btn-linea" onclick="enviarColaAA()" title="Todavía no está en la cola del bot. Clic para enviarla">⏳ Enviar</button>`;
-    if (c.estado === 'enviado') return `<span class="badge-estado badge-activo" title="En la cola de Automation Anywhere${c.ticket ? ' · ticket ' + escHtml(c.ticket) : ''}">✓ En cola</span>`;
-    return `<button type="button" class="btn-linea btn-linea-desactivar" onclick="enviarColaAA()" title="${escHtml(c.error || 'Error')}. Clic para reintentar">⚠️ Reintentar</button>`;
+// ── Gestiones ante la telefonía (solo admin): al aprobar una solicitud la base crea la gestión
+// (scripts/gestiones_lineas.sql). M2M → la toma el bot; el resto → correo a la telefonía.
+let gestionesLineas = [];
+const GESTION_COLGADA_MS = 10 * 60 * 1000;
+
+async function cargarGestionesLineas() {
+    const caja = document.getElementById('gestionesLineas');
+    if (!caja) return;
+    if (!esAdmin()) { caja.style.display = 'none'; return; }
+    const { data, error } = await window.clienteSupabase.from('gestiones_lineas').select('*')
+        .order('id', { ascending: false }).limit(30);
+    if (error) console.warn('⚠️ No se pudieron leer las gestiones:', error.message);
+    gestionesLineas = data || [];
+    caja.style.display = '';
+    document.getElementById('gestionesLineasBody').innerHTML = gestionesLineas.length
+        ? gestionesLineas.map(filaGestionLinea).join('')
+        : `<tr><td colspan="7" class="panel-empty">${error ? 'No se pudieron leer las gestiones' : 'Todavía no hay gestiones. Aparecen al aprobar una solicitud.'}</td></tr>`;
+}
+
+function filaGestionLinea(g) {
+    const act = g.accion === 'ACTIVAR';
+    const bot = g.canal === 'bot';
+    const ref = g.numero || g.iccid || '-';
+    const colgada = g.estado === 'en_proceso' && Date.now() - new Date(g.tomado_en).getTime() > GESTION_COLGADA_MS;
+    const [clase, texto] = {
+        hecho:      ['badge-activo',      bot ? '✓ Hecho por el bot' : '✓ Mail enviado'],
+        error:      ['badge-desactivado', '⚠️ Error'],
+        en_proceso: ['badge-sin-activar', bot ? 'El bot la está haciendo' : 'Enviando mail'],
+        pendiente:  ['badge-sin-activar', bot ? 'Esperando al bot' : 'Mail sin enviar'],
+    }[g.estado] || ['badge-sin-activar', g.estado];
+    const puede = bot ? g.estado === 'error' : (g.estado === 'error' || g.estado === 'pendiente' || colgada);
+    return `<tr>
+        <td class="td-fecha">${formatearFechaHora(g.creado_en)}</td>
+        <td><span class="badge-estado ${act ? 'badge-activo' : 'badge-desactivado'}">${act ? 'Activar' : 'Desactivar'}</span></td>
+        <td><span class="link-num" onclick="abrirPanelSIM('${escHtml(g.numero || '')}', '${escHtml(g.iccid || '')}')">${escHtml(ref)}</span></td>
+        <td>${escHtml(g.telefonia) || '-'}</td>
+        <td>${bot ? 'Bot (M2M)' : 'Mail'}</td>
+        <td><span class="badge-estado ${clase}">${escHtml(texto)}</span>${g.mensaje ? `<div class="gestion-mensaje">${escHtml(g.mensaje)}</div>` : ''}</td>
+        <td>${puede ? `<button type="button" class="btn-linea" onclick="reintentarGestion(${g.id}, this)">${g.estado === 'pendiente' ? 'Enviar' : 'Reintentar'}</button>` : ''}</td>
+    </tr>`;
+}
+
+// Manda el correo a la telefonía. Para una línea M2M la función no hace nada: la toma el bot.
+async function enviarMailTelefonia(solicitudId) {
+    try {
+        const { data, error } = await window.clienteSupabase.functions.invoke('mail-telefonia',
+            { body: { accion: 'enviar', solicitud_id: solicitudId } });
+        if (error) throw error;
+        if (!data.ok) throw new Error(data.error);
+        avisoBreve(data.canal === 'bot' ? '🤖 Línea M2M: queda en la cola del bot' : `✉️ Mail enviado a ${data.telefonia || 'la telefonía'}`);
+    } catch (e) {
+        console.warn('⚠️ Mail a la telefonía:', e.message);
+        avisoBreve('⚠️ No se envió el mail a la telefonía. Miralo en Gestiones con la telefonía.');
+    }
+    cargarGestionesLineas();
+}
+
+async function reintentarGestion(id, btn) {
+    const g = gestionesLineas.find(x => x.id === id);
+    if (!g) return;
+    if (g.canal === 'bot' && !confirm(`¿Volver a poner ${g.iccid || g.numero} en la cola del bot?\n\nRevisá antes en el portal que no haya quedado hecha.`)) return;
+    btn.disabled = true;
+    if (g.canal === 'mail') return enviarMailTelefonia(g.solicitud_id);
+    const { error } = await window.clienteSupabase.rpc('reintentar_gestion_bot', { p_id: id });
+    if (error) alert('❌ No se pudo reintentar: ' + error.message);
+    cargarGestionesLineas();
+}
+
+// ── Mails por telefonía (solo admin): a quién se le escribe para cada una ──
+const TELEFONIAS_MAIL = ['Claro', 'Personal', 'Tigo', 'VOX'];
+let mailsTelefonia = new Map();
+
+async function abrirMailsTelefonia() {
+    if (!esAdmin()) return;
+    document.getElementById('modalMails').style.display = 'flex';
+    const sel = document.getElementById('mailsTelefonia');
+    sel.innerHTML = TELEFONIAS_MAIL.map(t => `<option>${t}</option>`).join('');
+    _estadoMails('Cargando…');
+    document.getElementById('mailsGuardar').disabled = true;
+    const { data, error } = await window.clienteSupabase.from('mails_telefonia').select('*');
+    if (error) { _estadoMails('No se pudieron leer los correos: ' + error.message, true); return; }
+    mailsTelefonia = new Map((data || []).map(m => [m.telefonia, m]));
+    document.getElementById('mailsGuardar').disabled = false;
+    mostrarMailsTelefonia();
+}
+
+function cerrarMailsTelefonia() {
+    document.getElementById('modalMails').style.display = 'none';
+}
+
+function _estadoMails(texto, error = false) {
+    const e = document.getElementById('mailsEstado');
+    e.textContent = texto;
+    e.classList.toggle('mails-estado-error', error);
+}
+
+function mostrarMailsTelefonia() {
+    const m = mailsTelefonia.get(document.getElementById('mailsTelefonia').value);
+    document.getElementById('mailsPara').value = (m?.para || []).join('\n');
+    document.getElementById('mailsCc').value   = (m?.cc || []).join('\n');
+    _estadoMails(m ? `Última modificación: ${formatearFechaHora(m.actualizado_en)}${m.actualizado_por ? ' · ' + m.actualizado_por : ''}`
+                   : 'Sin correos cargados: las solicitudes de esta telefonía van a quedar con error.');
+}
+
+// Acepta los correos separados por coma, punto y coma, espacio o renglón
+function _leerMails(id) {
+    const vistos = new Set();
+    const lista = document.getElementById(id).value.split(/[\s,;]+/).filter(Boolean)
+        .filter(m => !vistos.has(m.toLowerCase()) && vistos.add(m.toLowerCase()));
+    const malo = lista.find(m => !/^[^@\s<>"]+@[^@\s<>"]+\.[a-z]{2,}$/i.test(m));
+    if (malo) throw new Error(`"${malo}" no es un correo válido`);
+    return lista;
+}
+
+async function guardarMailsTelefonia(ev) {
+    ev.preventDefault();
+    const telefonia = document.getElementById('mailsTelefonia').value;
+    const btn = document.getElementById('mailsGuardar');
+    try {
+        const para = _leerMails('mailsPara'), cc = _leerMails('mailsCc');
+        if (!para.length) throw new Error('Cargá al menos un destinatario');
+        btn.disabled = true;
+        const fila = { telefonia, para, cc, actualizado_por: usuarioSesion(), actualizado_en: new Date().toISOString() };
+        const { error } = await window.clienteSupabase.from('mails_telefonia').upsert(fila);
+        if (error) throw error;
+        mailsTelefonia.set(telefonia, fila);
+        mostrarMailsTelefonia();
+        avisoBreve(`✅ Correos de ${telefonia} guardados`);
+    } catch (e) {
+        _estadoMails(e.message, true);
+    } finally { btn.disabled = false; }
+}
+
+async function probarMailTelefonia(btn) {
+    btn.disabled = true;
+    _estadoMails('Enviando la prueba…');
+    try {
+        const { data, error } = await window.clienteSupabase.functions.invoke('mail-telefonia',
+            { body: { accion: 'prueba', telefonia: document.getElementById('mailsTelefonia').value } });
+        if (error) throw error;
+        if (!data.ok) throw new Error(data.error);
+        _estadoMails('Prueba enviada a la cuenta de correo del sistema. A la telefonía no le llegó nada.');
+    } catch (e) {
+        _estadoMails('No se pudo enviar la prueba: ' + e.message, true);
+    } finally { btn.disabled = false; }
 }
 
 // Aprobar: cambia el estado de la línea en el inventario y marca la solicitud.
@@ -4800,7 +4918,7 @@ async function resolverSolicitudLinea(id, aprobar) {
         .catch(e => console.warn('⚠️ No se pudo cerrar el ticket de soporte:', e.message));
     solicitudesLineas = solicitudesLineas.filter(x => x.id !== id);
     renderSolicitudesLineas();
-    if (aprobar) cargarActivaciones();
+    if (aprobar) { cargarActivaciones(); enviarMailTelefonia(id); }
     if (typeof avisoBreve === 'function') avisoBreve(aprobar ? `✅ Solicitud aprobada (${ref})` : `Solicitud rechazada (${ref})`);
 }
 
@@ -5411,6 +5529,7 @@ async function cargarActivaciones() {
     }
     renderActivaciones();
     cargarSolicitudesLineas();
+    cargarGestionesLineas();
 }
 
 // Registros que cumplen los filtros (los usa la tabla y la exportación).

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Consulta de Consumo de Datos</title>
-    <link rel="stylesheet" href="styles.css?v=20261222a">
+    <link rel="stylesheet" href="styles.css?v=20261222b">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
     <style>
         .btn-ayuda {
@@ -231,6 +231,21 @@
         <!-- Tab: Activaciones (historial de altas, activaciones y desactivaciones) -->
         <div id="tab-activaciones" style="display:none">
             <div id="solicitudesLineas" class="table-container solicitudes-lineas" style="display:none"></div>
+            <div id="gestionesLineas" class="table-container" style="display:none">
+                <div class="table-header-row">
+                    <h2>Gestiones con la telefonía</h2>
+                    <button class="btn-accion no-print" onclick="abrirMailsTelefonia()" title="A quién se le escribe para activar o desactivar líneas">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>
+                        Mails por telefonía
+                    </button>
+                </div>
+                <div class="historial-sim-lista">
+                    <table class="panel-historial">
+                        <thead><tr><th>Aprobada</th><th>Pide</th><th>Línea</th><th>Telefonía</th><th>Por</th><th>Estado</th><th></th></tr></thead>
+                        <tbody id="gestionesLineasBody"></tbody>
+                    </table>
+                </div>
+            </div>
             <div class="table-container">
                 <div class="table-header-row">
                     <h2>Historial de activaciones y desactivaciones</h2>
@@ -1226,6 +1241,35 @@
         </div>
     </div>
 
+    <div id="modalMails" class="import-modal-overlay" style="display:none;z-index:2500" onclick="if (event.target === this) cerrarMailsTelefonia()">
+        <div class="import-modal-card" style="max-width:480px">
+            <div class="import-modal-header">
+                <h3>Mails por telefonía</h3>
+                <button class="import-close" onclick="cerrarMailsTelefonia()" aria-label="Cerrar">✕</button>
+            </div>
+            <form class="import-modal-body" onsubmit="guardarMailsTelefonia(event)">
+                <p class="mails-ayuda">Al aprobar una solicitud de una línea que no es M2M, el sistema le escribe a estos contactos.</p>
+                <div class="filter-group">
+                    <label for="mailsTelefonia">Telefonía</label>
+                    <select id="mailsTelefonia" onchange="mostrarMailsTelefonia()"></select>
+                </div>
+                <div class="filter-group">
+                    <label for="mailsPara">Para (uno por renglón)</label>
+                    <textarea id="mailsPara" rows="2" spellcheck="false"></textarea>
+                </div>
+                <div class="filter-group">
+                    <label for="mailsCc">Con copia (uno por renglón)</label>
+                    <textarea id="mailsCc" rows="5" spellcheck="false"></textarea>
+                </div>
+                <div id="mailsEstado" class="mails-estado" role="status"></div>
+                <div class="mails-botones">
+                    <button type="button" class="btn-linea" onclick="probarMailTelefonia(this)" title="Manda un ejemplo solo a la cuenta de correo del sistema">Enviar prueba</button>
+                    <button type="submit" class="btn-import-go" id="mailsGuardar">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div id="modalSaldo" class="import-modal-overlay" style="display:none;z-index:2500" onclick="cerrarModalSaldoOverlay(event)">
         <div class="import-modal-card">
             <div class="import-modal-header">
@@ -1261,9 +1305,9 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261222a"></script>
-    <script src="exportar.js?v=20261222a"></script>
-    <script src="ui-mejoras.js?v=20261222a"></script>
-    <script src="historico.js?v=20261222a"></script>
+    <script src="app.js?v=20261222b"></script>
+    <script src="exportar.js?v=20261222b"></script>
+    <script src="ui-mejoras.js?v=20261222b"></script>
+    <script src="historico.js?v=20261222b"></script>
 </body>
 </html>

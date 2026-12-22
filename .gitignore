@@ -9,3 +9,6 @@ dist/
 
 # Manual de administrador: vive solo en la base (tabla manuales, solo admin)
 docs/manual-admin.html
+
+# Correos de contacto de las telefonías (el repo es público)
+scripts/mails_telefonia_datos.sql
