@@ -4732,7 +4732,7 @@ function renderSolicitudesLineas() {
 }
 
 // ── Gestiones ante la telefonía (solo admin): al aprobar una solicitud la base crea la gestión
-// (scripts/gestiones_lineas.sql). M2M → la toma el bot; el resto → correo a la telefonía.
+// (scripts/gestiones_lineas.sql). M2M → cola del Control Room, de donde la toma el bot; el resto → correo a la telefonía.
 let gestionesLineas = [];
 const GESTION_COLGADA_MS = 10 * 60 * 1000;
 
@@ -4754,14 +4754,17 @@ function filaGestionLinea(g) {
     const act = g.accion === 'ACTIVAR';
     const bot = g.canal === 'bot';
     const ref = g.numero || g.iccid || '-';
-    const colgada = g.estado === 'en_proceso' && Date.now() - new Date(g.tomado_en).getTime() > GESTION_COLGADA_MS;
+    // Ya cargada en la cola: se puede volver a cargar si el bot no informó nada en 24 horas
+    const colgada = g.estado === 'en_proceso' && (g.cargado_en
+        ? Date.now() - new Date(g.cargado_en).getTime() > 24 * 3600 * 1000
+        : Date.now() - new Date(g.tomado_en).getTime() > GESTION_COLGADA_MS);
     const [clase, texto] = {
         hecho:      ['badge-activo',      bot ? '✓ Hecho por el bot' : '✓ Mail enviado'],
         error:      ['badge-desactivado', '⚠️ Error'],
-        en_proceso: ['badge-sin-activar', bot ? 'El bot la está haciendo' : 'Enviando mail'],
-        pendiente:  ['badge-sin-activar', bot ? 'Esperando al bot' : 'Mail sin enviar'],
+        en_proceso: ['badge-sin-activar', !bot ? 'Enviando mail' : g.cargado_en ? 'En la cola del bot' : 'Cargando en la cola'],
+        pendiente:  ['badge-sin-activar', bot ? 'Sin cargar en la cola' : 'Mail sin enviar'],
     }[g.estado] || ['badge-sin-activar', g.estado];
-    const puede = bot ? g.estado === 'error' : (g.estado === 'error' || g.estado === 'pendiente' || colgada);
+    const puede = g.estado === 'error' || g.estado === 'pendiente' || colgada;
     return `<tr>
         <td class="td-fecha">${formatearFechaHora(g.creado_en)}</td>
         <td><span class="badge-estado ${act ? 'badge-activo' : 'badge-desactivado'}">${act ? 'Activar' : 'Desactivar'}</span></td>
@@ -4773,14 +4776,15 @@ function filaGestionLinea(g) {
     </tr>`;
 }
 
-// Manda el correo a la telefonía. Para una línea M2M la función no hace nada: la toma el bot.
+// Manda el correo a la telefonía; si la línea es M2M la carga en la cola del Control Room.
 async function enviarMailTelefonia(solicitudId) {
     try {
         const { data, error } = await window.clienteSupabase.functions.invoke('mail-telefonia',
             { body: { accion: 'enviar', solicitud_id: solicitudId } });
         if (error) throw error;
         if (!data.ok) throw new Error(data.error);
-        avisoBreve(data.canal === 'bot' ? '🤖 Línea M2M: queda en la cola del bot' : `✉️ Mail enviado a ${data.telefonia || 'la telefonía'}`);
+        if (data.canal === 'bot') return cargarEnColaBot(solicitudId);
+        avisoBreve(`✉️ Mail enviado a ${data.telefonia || 'la telefonía'}`);
     } catch (e) {
         console.warn('⚠️ Mail a la telefonía:', e.message);
         avisoBreve('⚠️ No se envió el mail a la telefonía. Miralo en Gestiones con la telefonía.');
@@ -4788,15 +4792,97 @@ async function enviarMailTelefonia(solicitudId) {
     cargarGestionesLineas();
 }
 
+// Llama a la Edge Function cola-control-room; devuelve la respuesta o tira el error
+async function _colaControlRoom(body) {
+    const { data, error } = await window.clienteSupabase.functions.invoke('cola-control-room', { body });
+    if (error) throw error;
+    if (!data.ok) throw new Error(data.error);
+    return data;
+}
+
+async function cargarEnColaBot(solicitudId) {
+    try {
+        await _colaControlRoom({ accion: 'enviar', solicitud_id: solicitudId });
+        avisoBreve('🤖 Línea M2M cargada en la cola del bot');
+    } catch (e) {
+        console.warn('⚠️ Cola del Control Room:', e.message);
+        avisoBreve('⚠️ No se cargó en la cola del bot. Miralo en Gestiones con la telefonía.');
+    }
+    cargarGestionesLineas();
+}
+
 async function reintentarGestion(id, btn) {
     const g = gestionesLineas.find(x => x.id === id);
     if (!g) return;
-    if (g.canal === 'bot' && !confirm(`¿Volver a poner ${g.iccid || g.numero} en la cola del bot?\n\nRevisá antes en el portal que no haya quedado hecha.`)) return;
+    if (g.canal === 'bot' && g.estado !== 'pendiente'
+        && !confirm(`¿Volver a cargar ${g.iccid || g.numero} en la cola del bot?\n\nRevisá antes en el portal que no haya quedado hecha.`)) return;
     btn.disabled = true;
-    if (g.canal === 'mail') return enviarMailTelefonia(g.solicitud_id);
-    const { error } = await window.clienteSupabase.rpc('reintentar_gestion_bot', { p_id: id });
-    if (error) alert('❌ No se pudo reintentar: ' + error.message);
-    cargarGestionesLineas();
+    if (g.canal === 'mail') enviarMailTelefonia(g.solicitud_id);
+    else cargarEnColaBot(g.solicitud_id);
+}
+
+// ── Conexión con el bot (solo admin): Control Room de Automation Anywhere ──
+// La API key se guarda cifrada y nunca vuelve a la web: solo se sabe cuándo se cargó.
+async function abrirConexionBot() {
+    if (!esAdmin()) return;
+    const $ = id => document.getElementById(id);
+    $('formConexionBot').reset();
+    $('cbColas').innerHTML = '';
+    $('cbClave').placeholder = '';
+    $('cbGuardar').disabled = true;
+    $('modalConexionBot').style.display = 'flex';
+    _estadoConexionBot('Cargando…');
+    try {
+        const { config } = await _colaControlRoom({ accion: 'ver' });
+        if (config) {
+            $('cbUrl').value = config.url;
+            $('cbUsuario').value = config.usuario;
+            $('cbCola').value = config.cola_id || '';
+            $('cbClave').placeholder = 'Guardada. Dejar vacío para no cambiarla';
+        }
+        _estadoConexionBot(config ? `API key cargada el ${formatearFechaHora(config.clave_en)}` : 'Todavía no hay una conexión guardada.');
+        $('cbGuardar').disabled = false;
+    } catch (e) {
+        _estadoConexionBot('No se pudo leer la conexión: ' + e.message, true);
+    }
+}
+
+function cerrarConexionBot() {
+    document.getElementById('formConexionBot').reset();
+    document.getElementById('modalConexionBot').style.display = 'none';
+}
+
+function _estadoConexionBot(texto, error = false) {
+    const e = document.getElementById('cbEstado');
+    e.textContent = texto;
+    e.classList.toggle('mails-estado-error', error);
+}
+
+// Guarda y enseguida prueba la conexión
+async function guardarConexionBot(ev) {
+    ev.preventDefault();
+    const $ = id => document.getElementById(id);
+    const btn = $('cbGuardar');
+    const cola = $('cbCola').value.trim();
+    btn.disabled = true;
+    _estadoConexionBot('Guardando…');
+    try {
+        await _colaControlRoom({ accion: 'guardar', url: $('cbUrl').value.trim(), usuario: $('cbUsuario').value.trim(),
+                                 cola_id: cola, clave: $('cbClave').value });
+        $('cbClave').value = '';
+        $('cbClave').placeholder = 'Guardada. Dejar vacío para no cambiarla';
+        _estadoConexionBot('Guardada. Probando la conexión…');
+        const r = await _colaControlRoom({ accion: 'probar' });
+        $('cbColas').innerHTML = r.colas.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.nombre)}</option>`).join('');
+        const elegida = r.colas.find(c => c.id === cola);
+        if (r.aviso) _estadoConexionBot('La API key funciona, pero no se pudieron listar las colas: ' + r.aviso, true);
+        else if (elegida) _estadoConexionBot(`✓ Conectado. Cola: ${elegida.nombre}`);
+        else if (cola) _estadoConexionBot(`La API key funciona, pero ese usuario no ve la cola ${cola}.`, true);
+        else _estadoConexionBot(r.colas.length ? '✓ La API key funciona. Elegí la cola y volvé a guardar.'
+                                               : 'La API key funciona, pero ese usuario no ve ninguna cola.', !r.colas.length);
+    } catch (e) {
+        _estadoConexionBot(e.message, true);
+    } finally { btn.disabled = false; }
 }
 
 // ── Mails por telefonía (solo admin): a quién se le escribe para cada una ──

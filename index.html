@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Consulta de Consumo de Datos</title>
-    <link rel="stylesheet" href="styles.css?v=20261222b">
+    <link rel="stylesheet" href="styles.css?v=20261222c">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
     <style>
         .btn-ayuda {
@@ -234,6 +234,10 @@
             <div id="gestionesLineas" class="table-container" style="display:none">
                 <div class="table-header-row">
                     <h2>Gestiones con la telefonía</h2>
+                    <button class="btn-accion no-print" onclick="abrirConexionBot()" title="Control Room, cola y API key de Automation Anywhere">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><path d="M9 13v2M15 13v2"/></svg>
+                        Conexión con el bot
+                    </button>
                     <button class="btn-accion no-print" onclick="abrirMailsTelefonia()" title="A quién se le escribe para activar o desactivar líneas">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>
                         Mails por telefonía
@@ -1241,6 +1245,37 @@
         </div>
     </div>
 
+    <div id="modalConexionBot" class="import-modal-overlay" style="display:none;z-index:2500" onclick="if (event.target === this) cerrarConexionBot()">
+        <div class="import-modal-card" style="max-width:480px">
+            <div class="import-modal-header">
+                <h3>Conexión con el bot</h3>
+                <button class="import-close" onclick="cerrarConexionBot()" aria-label="Cerrar">✕</button>
+            </div>
+            <form class="import-modal-body" id="formConexionBot" onsubmit="guardarConexionBot(event)" autocomplete="off">
+                <p class="mails-ayuda">Las líneas M2M aprobadas se cargan en esta cola de Automation Anywhere.</p>
+                <div class="filter-group">
+                    <label for="cbUrl">Dirección del Control Room</label>
+                    <input type="url" id="cbUrl" placeholder="https://…" maxlength="300" required>
+                </div>
+                <div class="filter-group">
+                    <label for="cbUsuario">Usuario que generó la API key</label>
+                    <input type="text" id="cbUsuario" maxlength="200" autocomplete="off" required>
+                </div>
+                <div class="filter-group">
+                    <label for="cbClave">API key</label>
+                    <input type="password" id="cbClave" maxlength="500" autocomplete="new-password">
+                </div>
+                <div class="filter-group">
+                    <label for="cbCola">ID de la cola</label>
+                    <input type="text" id="cbCola" list="cbColas" inputmode="numeric" maxlength="20" placeholder="Vacío para ver las colas disponibles">
+                    <datalist id="cbColas"></datalist>
+                </div>
+                <div id="cbEstado" class="mails-estado" role="status"></div>
+                <button type="submit" class="btn-import-go" id="cbGuardar">Guardar y probar</button>
+            </form>
+        </div>
+    </div>
+
     <div id="modalMails" class="import-modal-overlay" style="display:none;z-index:2500" onclick="if (event.target === this) cerrarMailsTelefonia()">
         <div class="import-modal-card" style="max-width:480px">
             <div class="import-modal-header">
@@ -1305,9 +1340,9 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261222b"></script>
-    <script src="exportar.js?v=20261222b"></script>
-    <script src="ui-mejoras.js?v=20261222b"></script>
-    <script src="historico.js?v=20261222b"></script>
+    <script src="app.js?v=20261222c"></script>
+    <script src="exportar.js?v=20261222c"></script>
+    <script src="ui-mejoras.js?v=20261222c"></script>
+    <script src="historico.js?v=20261222c"></script>
 </body>
 </html>
