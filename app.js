@@ -1877,6 +1877,8 @@ const TEL_MARCA = {
     Claro:       { color: '#da291c', texto: '#b3170c', rgb: '218,41,28' },
     Personal:    { color: '#0096d6', texto: '#0074a8', rgb: '0,150,214' },
     Tigo:        { color: '#00377b', texto: '#00377b', rgb: '0,55,123' },
+    'Tigo M2M':          { color: '#00377b', texto: '#00377b', rgb: '0,55,123' },
+    'Tigo Convencional': { color: '#6a7fdb', texto: '#4356b8', rgb: '106,127,219' },
     Vox:         { color: '#f39200', texto: '#b86e00', rgb: '243,146,0' },
     Desconocida: { color: '#6b7280', texto: '#4b5563', rgb: '107,114,128' },
 };
@@ -1884,6 +1886,27 @@ const TEL_MARCA = {
 function marcaTelefonia(tel) {
     const k = Object.keys(TEL_MARCA).find(x => x.toLowerCase() === String(tel || '').trim().toLowerCase());
     return TEL_MARCA[k || 'Desconocida'];
+}
+
+// ── Tigo M2M / Tigo Convencional ──────────────────────────────────
+// En la base la telefonía sigue siendo "Tigo"; el tipo sale de la línea: M2M si el número es "M2M",
+// o si no tiene número y su ICCID es de la serie M2M. Misma regla que tipo_telefonia() (scripts/tigo_m2m.sql).
+const ICCID_TIGO_M2M = '895950404';
+function tipoTelefonia(tel, numero, iccid) {
+    if (String(tel ?? '').trim().toLowerCase() !== 'tigo') return tel;
+    const n = String(numero ?? '').trim().toLowerCase();
+    return n === 'm2m' || (!n && String(iccid ?? '').trim().startsWith(ICCID_TIGO_M2M)) ? 'Tigo M2M' : 'Tigo Convencional';
+}
+// Telefonía a mostrar de una fila (inventario: iccid · consumos: imei)
+const telDe = r => tipoTelefonia(r?.telefonia, r?.numero, r?.iccid ?? r?.imei);
+// Valor guardado en la base para una opción del filtro ("Tigo M2M" → "Tigo")
+const telefoniaBase = tel => /^tigo /i.test(tel || '') ? 'Tigo' : tel;
+// Agrega el filtro de telefonía a una consulta sobre filas con numero e imei
+function filtrarTelefoniaQuery(q, tel) {
+    q = q.eq('telefonia', telefoniaBase(tel));
+    if (tel === 'Tigo M2M') q = q.or(`numero.eq.M2M,and(numero.is.null,imei.like.${ICCID_TIGO_M2M}*)`);
+    if (tel === 'Tigo Convencional') q = q.or(`and(numero.not.is.null,numero.neq.M2M),and(numero.is.null,imei.not.like.${ICCID_TIGO_M2M}*)`);
+    return q;
 }
 
 // Badge de telefonía (coloreado por operadora)
@@ -1983,7 +2006,7 @@ function resolverFiltros() {
 
 // Aplica los filtros activos a una query de consumo_sim
 function _aplicarFiltrosConsumoQuery(query, f) {
-    if (f.telefonia) query = query.eq('telefonia', f.telefonia);
+    if (f.telefonia) query = filtrarTelefoniaQuery(query, f.telefonia);
     if (f.desde)     query = query.gte('fecha_consumo', f.desde);
     if (f.hasta)     query = query.lte('fecha_consumo', f.hasta);
     if (f.num_like)  query = query.or(`numero.ilike.%${f.num_like}%,imei.ilike.%${f.num_like}%`);
@@ -2020,7 +2043,7 @@ async function consultarConsumos(soloTabla = true) {
 
     // Consolidado: consumo sumado por línea (una fila por número/IMEI, no por día)
     const { data, error } = await window.clienteSupabase.rpc('consumo_por_linea', {
-        p_telefonia: f.telefonia,
+        p_telefonia: telefoniaBase(f.telefonia),
         p_estados:   f.estados,
         p_desde:     f.desde,
         p_hasta:     f.hasta,
@@ -2030,7 +2053,8 @@ async function consultarConsumos(soloTabla = true) {
         p_obs_like:  f.obs_like,
     });
     if (error) throw error;
-    return { data: data || [], count: (data || []).length };
+    const filas = (data || []).filter(r => !f.telefonia || telDe(r) === f.telefonia || r.telefonia === f.telefonia);
+    return { data: filas, count: filas.length };
 }
 
 // Todas las filas diarias con los filtros activos (solo para exportar a Excel)
@@ -2074,12 +2098,12 @@ async function consultarConsumosCompletos() {
     return { data: resultado.flat(), count };
 }
 
-// Llama a la función SQL consumo_resumen para obtener total + gráficos agregados
+// Total y MB por día y telefonía (scripts/tigo_m2m.sql; separa Tigo M2M de Tigo Convencional)
 async function cargarResumenConsumo() {
     const f = resolverFiltros();
-    if (f === null) return { total_mb: 0, historico: [], top15: [], por_estado: [] };
+    if (f === null) return { total_mb: 0, historico: [] };
 
-    const { data, error } = await window.clienteSupabase.rpc('consumo_resumen', {
+    const { data, error } = await window.clienteSupabase.rpc('consumo_diario_telefonia', {
         p_telefonia: f.telefonia,
         p_estados:   f.estados,
         p_desde:     f.desde,
@@ -2089,7 +2113,7 @@ async function cargarResumenConsumo() {
         p_num_like:  f.num_like,
     });
     if (error) throw error;
-    return data || { total_mb: 0, historico: [], top15: [], por_estado: [] };
+    return data || { total_mb: 0, historico: [] };
 }
 
 async function cargarConsumos(force = false) {
@@ -2203,7 +2227,7 @@ function mostrarEnTablaConsumo(filas, totalServidor) {
             <td>${c.numero ? `${dot}<span class="link-num" onclick="abrirPanelSIM('${c.numero}', '${normalizarImei(c.imei)}')">${c.numero}</span>` : '-'}</td>
             <td class="td-imei">${c.imei ? iccidVisual(normalizarImei(c.imei)) : '-'}</td>
             <td>${rc !== '-' ? `<span class="link-rc" onclick="abrirPanelRC('${rc}')">${rc}</span>` : '-'}</td>
-            <td>${badgeTelefonia(c.telefonia)}</td>
+            <td>${badgeTelefonia(telDe(c))}</td>
             <td class="td-num">${mb}</td>
             <td class="td-num td-saldo">${celdaDisponible(c.plan_disponible_mb, null, false)}</td>
             <td class="td-fecha">${formatearFecha(c.fecha_consumo)}</td>
@@ -2301,10 +2325,9 @@ function crearGraficosConsumo(resumen, datos) {
     if (chartConsumoTelefonia)  chartConsumoTelefonia.destroy();
 
     const historico  = resumen?.historico  || [];
-    const top15raw   = resumen?.top15      || [];
     const datosDount = datos || consumosFiltrados;   // usado por crearGraficosEquipo
 
-    if (!historico.length && !top15raw.length && !datosDount.length) return;
+    if (!historico.length && !datosDount.length) return;
 
     const TELEFONIA_CHART = Object.fromEntries(Object.entries(TEL_MARCA)
         .map(([k, m]) => [k, { color: m.color, bg: `rgba(${m.rgb},0.08)` }]));
@@ -2487,7 +2510,7 @@ function crearGraficosConsumo(resumen, datos) {
     const TEL_COLORS = Object.fromEntries(Object.entries(TEL_MARCA).map(([k, m]) => [k, m.color]));
     const mbPorTel = {};
     (datosDount || []).forEach(r => {
-        const t = (r.telefonia || 'Sin dato').trim() || 'Sin dato';
+        const t = (telDe(r) || 'Sin dato').trim() || 'Sin dato';
         mbPorTel[t] = (mbPorTel[t] || 0) + (parseFloat(r.consumo_mb) || 0);
     });
     const telKeys    = Object.keys(mbPorTel);
@@ -2822,7 +2845,7 @@ function sortearLineas(datos) {
             case 'rc':        va = encontrarRC(a);                vb = encontrarRC(b);                break;
             case 'numero':    va = String(a.numero    || '');     vb = String(b.numero    || '');     break;
             case 'imei':      va = normalizarImei(a.imei);        vb = normalizarImei(b.imei);        break;
-            case 'telefonia': va = String(a.telefonia || '');     vb = String(b.telefonia || '');     break;
+            case 'telefonia': va = String(telDe(a) || '');     vb = String(telDe(b) || '');     break;
             case 'mb':        return ((parseFloat(a.consumo_mb) || 0) - (parseFloat(b.consumo_mb) || 0)) * m;
             case 'fecha':     va = String(a.fecha_consumo || ''); vb = String(b.fecha_consumo || ''); break;
             default: return 0;
@@ -2915,7 +2938,7 @@ function cambiarVista(vista) {
 // del badge de la columna Estado (inventario de líneas + estados SIM + reporte del operador).
 // Antes filtraba por estado_operador y mostraba como "Activo" líneas desactivadas en el inventario.
 function _aplicarFiltrosLineasQuery(q, f) {
-    if (f.telefonia) q = q.eq('telefonia', f.telefonia);
+    if (f.telefonia) q = filtrarTelefoniaQuery(q, f.telefonia);
     if (f.buscar) q = q.or(`numero.ilike.%${f.buscar}%,imei.ilike.%${f.buscar}%,rc.ilike.%${f.buscar}%,observacion.ilike.%${f.buscar}%`);
     return q;
 }
@@ -2946,7 +2969,7 @@ async function consultarTotalesLineasBD() {
             total += parseFloat(r.consumo_total_mb) || 0;
             lineas++;
             if (getEstadoSIM(r) === 'desactivado') desactivadas++;
-            const t = r.telefonia || 'Sin dato';
+            const t = telDe(r) || 'Sin dato';
             porTel[t] = (porTel[t] || 0) + m;
         });
         if (!data || data.length < 1000) break;
@@ -3074,7 +3097,7 @@ async function seleccionarLineaHist(row) {
     const m2m = !n || n.toLowerCase() === 'm2m';
     const etiqueta = m2m ? `M2M ${clave}` : clave;
     document.getElementById('lineaHistTitulo').textContent =
-        `· ${etiqueta}${row.rc ? ' · ' + row.rc : ''}${row.telefonia ? ' · ' + row.telefonia : ''}`;
+        `· ${etiqueta}${row.rc ? ' · ' + row.rc : ''}${row.telefonia ? ' · ' + telDe(row) : ''}`;
     document.getElementById('lineaHistResumen').innerHTML = '<div class="panel-loading">⏳ Cargando...</div>';
 
     let q = window.clienteSupabase.from('consumo_sim')
@@ -3247,7 +3270,7 @@ function mostrarLineasBD(filas, totalServidor) {
             <td><span class="badge-estado ${cfgEst.cls}">${cfgEst.label}</span></td>
             <td>${numCell}</td>
             <td class="td-imei">${imeiCell}</td>
-            <td>${badgeTelefonia(row.telefonia)}</td>
+            <td>${badgeTelefonia(telDe(row))}</td>
             <td>${rcCell}</td>
             <td class="td-num">${formatearNumero(parseFloat(row.consumo_mes_mb) || 0)}</td>
             <td class="td-num">${formatearNumero(parseFloat(row.consumo_total_mb) || 0)}</td>
@@ -4151,7 +4174,7 @@ async function abrirPanelSIM(numero, imei = null) {
 
         const consumoData = rows || [];
         const totalMB     = consumoData.reduce((s, c) => s + (parseFloat(c.consumo_mb) || 0), 0);
-        const telefonia   = consumoData.find(c => c.telefonia)?.telefonia || null;
+        const telefonia   = telDe(consumoData.find(c => c.telefonia)) || null;
         const estadoRows  = histEstados || [];
 
         // Render del historial de estados (compacto, últimos 10)
@@ -4214,6 +4237,7 @@ async function abrirPanelSIM(numero, imei = null) {
                 <div class="panel-actions">
                     <button class="btn-panel btn-panel-activar"    onclick="solicitarEstadoLinea('activar', '${m2m ? '' : n}', '${i}')">🟢 Solicitar Activación</button>
                     <button class="btn-panel btn-panel-desactivar" onclick="solicitarEstadoLinea('desactivar', '${m2m ? '' : n}', '${i}')">🔴 Solicitar Desactivación</button>
+                    <button class="btn-panel btn-panel-cambiar" onclick="solicitarReemplazoSIM('${m2m ? '' : n}', '${i}')">🔄 Solicitar Reemplazo de SIM</button>
                     <button class="btn-panel btn-panel-saldo" onclick="solicitarCargaSaldo('${id}')">💳 Solicitar Saldo</button>
                     <button class="btn-panel btn-panel-cambiar" onclick="irALineasFiltrado('${id}')">📋 Ver en Líneas</button>
                     <button class="btn-panel btn-panel-cambiar" onclick="irAConsumoFiltrado('${id}')">📊 Ver en Consumo</button>
@@ -4680,7 +4704,66 @@ async function solicitarEstadoLinea(accion, numero, iccid) {
     }
 }
 
-// ── Solicitudes pendientes de activar / desactivar líneas (solo admin, pestaña Activaciones) ──
+// ── Reemplazo de SIM ──────────────────────────────────────────────
+// Guarda el pedido y abre un ticket de soporte (Edge Function ticket-reemplazo). A la telefonía no se
+// le manda nada: el administrador lo resuelve a mano según las SIM que haya en stock.
+async function _ticketReemplazo(body) {
+    const { data, error } = await window.clienteSupabase.functions.invoke('ticket-reemplazo', { body });
+    if (error) throw error;
+    if (!data?.ok) throw new Error(data?.error || 'Respuesta inesperada');
+    return data;
+}
+
+async function solicitarReemplazoSIM(numero, iccid) {
+    const ref = numero || iccid;
+    const motivo = prompt(`¿Solicitar el reemplazo de la SIM ${ref}?\n\nSe genera un ticket de soporte. A la telefonía no se le envía nada.\nMotivo (SIM dañada, sin señal, extraviada…):`, '');
+    if (motivo === null) return;
+    if (!motivo.trim()) { alert('Escribí el motivo del reemplazo.'); return; }
+    const dev = (numero ? mapaNumADevice.get(numero) : null) || (iccid ? (mapaImeiADevice.get(claveIccid(iccid)) || mapaImeiADevice.get(iccid)) : null);
+    try {
+        const r = await _ticketReemplazo({ accion: 'pedir', numero: numero || null, iccid: iccid || null, rc: dev?.codigo || null, motivo: motivo.trim() });
+        if (r.ticket) avisoBreve(`✅ Reemplazo de SIM solicitado · ticket ${r.ticket}`);
+        else alert('La solicitud de reemplazo quedó guardada, pero no se pudo crear el ticket.\nUn administrador lo puede crear desde Activaciones.');
+        if (esAdmin()) cargarSolicitudesLineas();
+    } catch (e) {
+        alert('No se pudo enviar la solicitud: ' + e.message);
+    }
+}
+
+async function crearTicketReemplazo(id, btn) {
+    btn.disabled = true;
+    try {
+        const r = await _ticketReemplazo({ accion: 'ticket', id });
+        avisoBreve(`✅ Ticket ${r.ticket} creado`);
+    } catch (e) { alert('No se pudo crear el ticket: ' + e.message); }
+    cargarSolicitudesLineas();
+}
+
+// Cierra el pedido y su ticket. No toca el inventario: el cambio se carga en el RC como siempre.
+async function resolverReemplazo(id, hecho) {
+    const s = solicitudesLineas.find(x => x.id === id);
+    if (!s || !esAdmin()) return;
+    const ref = s.datos?.numero || s.datos?.iccid;
+    const nota = prompt(hecho
+        ? `Reemplazo de la SIM ${ref} hecho.\n¿Qué SIM se entregó? (ICCID o número, opcional)\n\nEl cambio en el RC se carga aparte, con "Cambiar SIM".`
+        : `¿Rechazar el reemplazo de la SIM ${ref}?\nMotivo (opcional):`, '');
+    if (nota === null) return;
+    try {
+        const r = await _ticketReemplazo({ accion: 'resolver', id, hecho, nota: nota.trim() });
+        avisoBreve(hecho ? `✅ Reemplazo hecho (${ref})` : `Reemplazo rechazado (${ref})`);
+        if (r.aviso) alert('El pedido quedó resuelto, pero no se pudo cerrar el ticket: ' + r.aviso);
+    } catch (e) { alert('No se pudo resolver el pedido: ' + e.message); }
+    cargarSolicitudesLineas();
+}
+
+// SIM en stock (disponibles, sin backup) de la misma telefonía que la línea a reemplazar
+function _stockReemplazo(tel) {
+    if (!tel) return '';
+    const n = inventarioLineas.filter(l => l.estado === 'disponible' && !l.backup && telDe(l) === tel).length;
+    return `<div class="gestion-mensaje">${escHtml(tel)} · ${n ? `${formatearNumero(n)} en stock` : 'sin stock'}</div>`;
+}
+
+// ── Solicitudes pendientes de líneas (solo admin, pestaña Activaciones) ──
 let solicitudesLineas = [];
 
 async function cargarSolicitudesLineas() {
@@ -4688,10 +4771,11 @@ async function cargarSolicitudesLineas() {
     if (!caja) return;
     if (!esAdmin()) { caja.style.display = 'none'; return; }
     const { data, error } = await window.clienteSupabase.from('solicitudes').select('*')
-        .in('tipo', ['activar_linea', 'desactivar_linea']).eq('estado', 'pendiente')
+        .in('tipo', ['activar_linea', 'desactivar_linea', 'reemplazo_sim']).eq('estado', 'pendiente')
         .order('creado_at', { ascending: true });
     if (error) { console.warn('⚠️ No se pudieron leer las solicitudes:', error.message); caja.style.display = 'none'; return; }
     solicitudesLineas = data || [];
+    if (solicitudesLineas.some(s => s.tipo === 'reemplazo_sim') && !inventarioLineas.length) await cargarLineas();
     renderSolicitudesLineas();
 }
 
@@ -4714,16 +4798,18 @@ function renderSolicitudesLineas() {
             <tbody>${solicitudesLineas.map(s => {
                 const d = s.datos || {};
                 const act = s.tipo === 'activar_linea';
+                const reemp = s.tipo === 'reemplazo_sim';
                 return `<tr>
                     <td class="td-fecha">${formatearFechaHora(s.creado_at)}</td>
-                    <td><span class="badge-estado ${act ? 'badge-activo' : 'badge-desactivado'}">${act ? 'Activar' : 'Desactivar'}</span></td>
-                    <td><span class="link-num" onclick="abrirPanelSIM('${escHtml(d.numero || '')}', '${escHtml(d.iccid || '')}')">${escHtml(d.numero || d.iccid || '-')}</span></td>
+                    <td><span class="badge-estado ${reemp ? 'badge-sin-activar' : act ? 'badge-activo' : 'badge-desactivado'}">${reemp ? 'Reemplazar SIM' : act ? 'Activar' : 'Desactivar'}</span>${reemp && d.ticket ? `<div class="gestion-mensaje">Ticket ${escHtml(d.ticket)}</div>` : ''}</td>
+                    <td><span class="link-num" onclick="abrirPanelSIM('${escHtml(d.numero || '')}', '${escHtml(d.iccid || '')}')">${escHtml(d.numero || d.iccid || '-')}</span>${reemp ? _stockReemplazo(d.telefonia) : ''}</td>
                     <td>${d.rc ? `<span class="link-num" onclick="abrirPanelRC(this.textContent)">${escHtml(d.rc)}</span>` : '-'}</td>
                     <td>${escHtml(s.usuario)}</td>
                     <td>${escHtml(d.motivo) || '-'}</td>
                     <td class="td-acciones-linea">
-                        <button class="btn-linea btn-linea-activar" onclick="resolverSolicitudLinea(${s.id}, true)">Aprobar</button>
-                        <button class="btn-linea btn-linea-desactivar" onclick="resolverSolicitudLinea(${s.id}, false)">Rechazar</button>
+                        ${reemp && !d.ticket ? `<button class="btn-linea" onclick="crearTicketReemplazo(${s.id}, this)">Crear ticket</button>` : ''}
+                        <button class="btn-linea btn-linea-activar" onclick="${reemp ? 'resolverReemplazo' : 'resolverSolicitudLinea'}(${s.id}, true)">${reemp ? 'Hecho' : 'Aprobar'}</button>
+                        <button class="btn-linea btn-linea-desactivar" onclick="${reemp ? 'resolverReemplazo' : 'resolverSolicitudLinea'}(${s.id}, false)">Rechazar</button>
                     </td>
                 </tr>`;
             }).join('')}</tbody>
@@ -4769,7 +4855,7 @@ function filaGestionLinea(g) {
         <td class="td-fecha">${formatearFechaHora(g.creado_en)}</td>
         <td><span class="badge-estado ${act ? 'badge-activo' : 'badge-desactivado'}">${act ? 'Activar' : 'Desactivar'}</span></td>
         <td><span class="link-num" onclick="abrirPanelSIM('${escHtml(g.numero || '')}', '${escHtml(g.iccid || '')}')">${escHtml(ref)}</span></td>
-        <td>${escHtml(g.telefonia) || '-'}</td>
+        <td>${escHtml(tipoTelefonia(g.telefonia, bot ? 'M2M' : g.numero, g.iccid)) || '-'}</td>
         <td>${bot ? 'Bot (M2M)' : 'Mail'}</td>
         <td><span class="badge-estado ${clase}">${escHtml(texto)}</span>${g.mensaje ? `<div class="gestion-mensaje">${escHtml(g.mensaje)}</div>` : ''}</td>
         <td>${puede ? `<button type="button" class="btn-linea" onclick="reintentarGestion(${g.id}, this)">${g.estado === 'pendiente' ? 'Enviar' : 'Reintentar'}</button>` : ''}</td>
@@ -5774,7 +5860,7 @@ async function cargarLineas() {
     // Sugerencias para los campos de SIM del alta de RC: solo líneas disponibles
     document.getElementById('dlLineasDisponibles').innerHTML = inventarioLineas
         .filter(l => l.estado === 'disponible')
-        .map(l => `<option value="${escHtml(l.numero || l.iccid)}">${escHtml([l.iccid, l.telefonia].filter(Boolean).join(' · '))}</option>`)
+        .map(l => `<option value="${escHtml(l.numero || l.iccid)}">${escHtml([l.iccid, telDe(l)].filter(Boolean).join(' · '))}</option>`)
         .join('');
     actualizarBotonesInventario();
     if (inventarioModo === 'lineas') renderInventarioLineas();
@@ -5790,7 +5876,7 @@ function filasInventario() {
         (!oper || estadoOperativoLinea(l) === oper) &&
         (!estado || (estado === 'sin_rc' ? lineaSinRCConConsumo(l)
                    : l.estado === estado)) &&
-        (!tel || String(l.telefonia || '').toLowerCase() === tel.toLowerCase()) &&
+        (!tel || String(telDe(l) || '').toLowerCase() === tel.toLowerCase()) &&
         (!q || [l.numero, l.iccid, l.rc_codigo].some(v => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -5810,7 +5896,7 @@ function renderInventarioLineas(pagina, desdeControles) {
         <tr>
             <td>${escHtml(l.numero) || '-'}</td>
             <td class="td-imei">${l.iccid ? iccidVisual(l.iccid) : '-'}</td>
-            <td>${badgeTelefonia(l.telefonia)}</td>
+            <td>${badgeTelefonia(telDe(l))}</td>
             <td><span class="badge-estado ${LINEA_ESTADO_CLS[l.estado] || ''}">${escHtml(ESTADO_HIST_LABEL[l.estado] || l.estado)}</span></td>
             <td>${badgeEstadoOperativo(l)}</td>
             <td class="td-saldo">${celdaSaldo(l)}</td>

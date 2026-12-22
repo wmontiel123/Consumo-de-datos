@@ -45,7 +45,7 @@ async function traerTodasEnParalelo(armarQuery, alAvanzar) {
 
 // ── Datos auxiliares ──────────────────────────────────────────────
 
-const TELEFONIAS = ['Claro', 'Personal', 'Tigo', 'Vox'];
+const TELEFONIAS = ['Claro', 'Personal', 'Tigo M2M', 'Tigo Convencional', 'Vox'];
 const _regionales = () => [...new Set(todosLosDatos.map(d => _txt(d.regional)).filter(Boolean))].sort();
 const _deviceDe = (numero, iccid) => {
     const n = String(numero || '').trim(), i = claveIccid(iccid);
@@ -142,14 +142,14 @@ const REPORTES = {
         async obtener(f) {
             const nums = _listaNumeros(f.numero);
             const { data, error } = await window.clienteSupabase.rpc('consumo_por_linea', {
-                p_telefonia: f.telefonia?.length === 1 ? f.telefonia[0] : null,
+                p_telefonia: f.telefonia?.length === 1 ? telefoniaBase(f.telefonia[0]) : null,
                 p_estados: null, p_desde: f.desde || null, p_hasta: f.hasta || null,
                 p_numeros: null, p_imeis: null,
                 p_num_like: nums.length === 1 ? nums[0] : null,
                 p_obs_like: _norm(f.obs) ? f.obs.trim() : null,
             });
             if (error) throw error;
-            let filas = (data || []).filter(c => _pasa(c.telefonia, f.telefonia) && _pasa(_estadoLinea(c), f.estadoSim) &&
+            let filas = (data || []).filter(c => _pasa(telDe(c), f.telefonia) && _pasa(_estadoLinea(c), f.estadoSim) &&
                                                  _coincideNumero(f, c.numero, c.imei));
             filas = _filtrarPorRC(filas, f, c => c.numero, c => c.imei);
             filas.sort((a, b) => (parseFloat(b.consumo_mb) || 0) - (parseFloat(a.consumo_mb) || 0));
@@ -159,9 +159,9 @@ const REPORTES = {
                 columnas: ['Estado', 'Número', 'ICCID', 'Telefonía', 'RC', 'Regional', 'Días', 'MB'],
                 numericas: [6, 7],
                 filas: filas.map(c => [etiquetaEstado(estadoConsDisplay(c)), _txt(c.numero), normalizarImei(c.imei) || '',
-                    _txt(c.telefonia), _txt(encontrarRC(c)), _txt(reg(c)), c.dias || 0, mb(c)]),
+                    _txt(telDe(c)), _txt(encontrarRC(c)), _txt(reg(c)), c.dias || 0, mb(c)]),
                 resumenes: [
-                    _resumenPor('Por telefonía', filas, c => c.telefonia, mb),
+                    _resumenPor('Por telefonía', filas, c => telDe(c), mb),
                     _resumenPor('Por regional', filas, reg, mb),
                     _resumenPor('Por estado', filas, c => etiquetaEstado(_estadoLinea(c)), mb),
                 ],
@@ -176,13 +176,13 @@ const REPORTES = {
         async obtener(f) {
             const nums = _listaNumeros(f.numero);
             const { data, error } = await window.clienteSupabase.rpc('consumo_por_linea', {
-                p_telefonia: f.telefonia?.length === 1 ? f.telefonia[0] : null, p_estados: null,
+                p_telefonia: f.telefonia?.length === 1 ? telefoniaBase(f.telefonia[0]) : null, p_estados: null,
                 p_desde: f.desde || null, p_hasta: f.hasta || null, p_numeros: null, p_imeis: null,
                 p_num_like: nums.length === 1 ? nums[0] : null,
                 p_obs_like: _norm(f.obs) ? f.obs.trim() : null,
             });
             if (error) throw error;
-            let filas = (data || []).filter(c => _pasa(c.telefonia, f.telefonia) && _pasa(_estadoLinea(c), f.estadoSim) &&
+            let filas = (data || []).filter(c => _pasa(telDe(c), f.telefonia) && _pasa(_estadoLinea(c), f.estadoSim) &&
                                                  _coincideNumero(f, c.numero, c.imei));
             filas = _filtrarPorRC(filas, f, c => c.numero, c => c.imei);
             const cons = buildConsolidado(filas).filter(x => x.rc && x.rc !== '-').sort((a, b) => b.totalMB - a.totalMB);
@@ -206,14 +206,14 @@ const REPORTES = {
             const COLS = 'consumo_mb,fecha_consumo,telefonia,numero,imei,estado,observacion,estado_operador';
             let filas = await traerTodasEnParalelo(({ head } = {}) => {
                 let q = window.clienteSupabase.from('consumo_sim').select(head ? '*' : COLS, head ? { count: 'exact', head: true } : undefined);
-                if (f.telefonia?.length) q = q.in('telefonia', f.telefonia);
+                if (f.telefonia?.length) q = q.in('telefonia', [...new Set(f.telefonia.map(telefoniaBase))]);
                 if (f.desde) q = q.gte('fecha_consumo', f.desde);
                 if (f.hasta) q = q.lte('fecha_consumo', f.hasta);
                 if (_norm(f.obs)) q = q.ilike('observacion', `%${f.obs.trim()}%`);
                 if (nums.length === 1) q = q.or(`numero.ilike.%${nums[0]}%,imei.ilike.%${nums[0]}%`);
                 return head ? q : q.order('fecha_consumo', { ascending: true }).order('id', { ascending: true });
             }, avance);
-            filas = filas.filter(c => _pasa(_estadoLinea(c), f.estadoSim) && _coincideNumero(f, c.numero, c.imei));
+            filas = filas.filter(c => _pasa(telDe(c), f.telefonia) && _pasa(_estadoLinea(c), f.estadoSim) && _coincideNumero(f, c.numero, c.imei));
             filas = _filtrarPorRC(filas, f, c => c.numero, c => c.imei);
             const mb = c => parseFloat(c.consumo_mb) || 0;
             const columnas = ['Fecha', 'Estado', 'RC', 'Regional', 'Número', 'ICCID', 'Telefonía', 'MB'];
@@ -223,13 +223,13 @@ const REPORTES = {
                 filas: filas.map(c => {
                     const fila = [formatearFecha(c.fecha_consumo), etiquetaEstado(estadoConsDisplay(c)), _txt(encontrarRC(c)),
                         _txt(_deviceDe(c.numero, c.imei)?.regional), _txt(c.numero), normalizarImei(c.imei) || '',
-                        _txt(c.telefonia), mb(c)];
+                        _txt(telDe(c)), mb(c)];
                     if (!esViewer()) fila.push(_txt(c.observacion));
                     return fila;
                 }),
                 resumenes: [
                     _resumenPor('Por fecha', filas, c => formatearFecha(c.fecha_consumo), mb),
-                    _resumenPor('Por telefonía', filas, c => c.telefonia, mb),
+                    _resumenPor('Por telefonía', filas, c => telDe(c), mb),
                 ],
             };
         },
@@ -242,10 +242,10 @@ const REPORTES = {
         async obtener(f) {
             let filas = await traerTodasLasFilas(() => {
                 let q = window.clienteSupabase.from('vista_lineas_estado').select('*');
-                if (f.telefonia?.length) q = q.in('telefonia', f.telefonia);
+                if (f.telefonia?.length) q = q.in('telefonia', [...new Set(f.telefonia.map(telefoniaBase))]);
                 return q.order('numero', { ascending: true, nullsFirst: false }).order('imei', { ascending: true });
             });
-            filas = filas.filter(r => _pasa(estadoSimple(getEstadoSIM(r)), f.estadoSim));
+            filas = filas.filter(r => _pasa(telDe(r), f.telefonia) && _pasa(estadoSimple(getEstadoSIM(r)), f.estadoSim));
             const rcs = _listaTexto(f.rc);
             filas = filas.filter(r => _pasa(r.regional, f.regional) && (!rcs.length || rcs.some(x => _norm(r.rc).includes(x))) &&
                                       _contiene(f.buscar, r.numero, r.imei, r.rc, r.observacion));
@@ -254,10 +254,10 @@ const REPORTES = {
                 columnas: ['Estado', 'Número', 'ICCID', 'Telefonía', 'RC', 'Regional', 'MB Mes', 'MB Total', 'Última fecha'],
                 numericas: [6, 7],
                 filas: filas.map(r => [etiquetaEstado(getEstadoSIM(r)), _txt(r.numero), normalizarImei(r.imei) || '',
-                    _txt(r.telefonia), _txt(r.rc), _txt(r.regional),
+                    _txt(telDe(r)), _txt(r.rc), _txt(r.regional),
                     parseFloat(r.consumo_mes_mb) || 0, mbT(r), r.ultima_fecha ? formatearFecha(r.ultima_fecha) : '']),
                 resumenes: [
-                    _resumenPor('Por telefonía', filas, r => r.telefonia),
+                    _resumenPor('Por telefonía', filas, r => telDe(r)),
                     _resumenPor('Por estado', filas, r => etiquetaEstado(estadoSimple(getEstadoSIM(r)))),
                     _resumenPor('Por regional', filas, r => r.regional || '(sin RC)'),
                 ],
@@ -310,13 +310,13 @@ const REPORTES = {
                 || (estados.length && _pasa(l.estado, estados))
                 || (sinRC && lineaSinRCConConsumo(l));
             const filas = inventarioActual().filter(l =>
-                _pasa(l.telefonia, f.telefonia) && pasaEstado(l) && _pasa(estadoOperativoLinea(l), f.estadoLinea) &&
+                _pasa(telDe(l), f.telefonia) && pasaEstado(l) && _pasa(estadoOperativoLinea(l), f.estadoLinea) &&
                 (!f.regional?.length || _pasa(reg(l), f.regional)) &&
                 (!rcs.length || rcs.some(x => _norm(l.rc_codigo).includes(x))) &&
                 _contiene(f.buscar, l.numero, l.iccid, l.rc_codigo));
             return {
                 columnas: ['Número', 'ICCID', 'Telefonía', 'Estado', 'Línea', 'Disponible (MB)', 'Disponible al', 'RC', 'Slot', 'Regional', 'Cargada', 'Por', 'Observación'],
-                filas: filas.map(l => [_txt(l.numero), _txt(l.iccid), _txt(l.telefonia),
+                filas: filas.map(l => [_txt(l.numero), _txt(l.iccid), _txt(telDe(l)),
                     ESTADO_HIST_LABEL[l.estado] || l.estado,
                     etiquetaLinea(l),
                     l.saldo_mb === null || l.saldo_mb === undefined ? '' : Number(l.saldo_mb),
@@ -325,7 +325,7 @@ const REPORTES = {
                     l.sim_slot ? (l.sim_slot === 'sim1' ? 'SIM 1' : 'SIM 2') : '', _txt(reg(l)),
                     formatearFechaHora(l.creado_en), _txt(l.creado_por), _txt(l.observacion)]),
                 resumenes: [
-                    _resumenPor('Por telefonía', filas, l => l.telefonia),
+                    _resumenPor('Por telefonía', filas, l => telDe(l)),
                     _resumenPor('Por estado', filas, l => ESTADO_HIST_LABEL[l.estado] || l.estado),
                     _resumenPor('Por estado de la línea', filas, l => etiquetaLinea(l)),
                 ],
@@ -343,18 +343,18 @@ const REPORTES = {
             let filas = await traerTodasLasFilas(() => window.clienteSupabase.rpc('lineas_al', { p_fecha: fecha }));
             const rcs = _listaTexto(f.rc);
             const reg = l => l.rc_codigo ? _deviceDeRC(l.rc_codigo)?.regional : '';
-            filas = filas.filter(l => _pasa(l.estado, f.estadoHist) && _pasa(l.telefonia, f.telefonia) &&
+            filas = filas.filter(l => _pasa(l.estado, f.estadoHist) && _pasa(telDe(l), f.telefonia) &&
                 (!f.regional?.length || _pasa(reg(l), f.regional)) &&
                 (!rcs.length || rcs.some(x => _norm(l.rc_codigo).includes(x))) &&
                 _contiene(f.buscar, l.numero, l.iccid, l.rc_codigo));
             const est = e => HIST_ESTADOS[e] || e;
             const estados = ['activa', 'inactiva', 'backup', 'sin_activar'].filter(e => e !== 'backup' || !esViewer());
             const titEst = { activa: 'Activas', inactiva: 'Inactivas', backup: 'Backup', sin_activar: 'Sin activar' };
-            const tels = [...new Set(filas.map(l => _histTel(l.telefonia)))].sort();
-            const cuenta = (t, e) => filas.filter(l => (!t || _histTel(l.telefonia) === t) && (!e || l.estado === e)).length;
+            const tels = [...new Set(filas.map(l => _histTel(telDe(l))))].sort();
+            const cuenta = (t, e) => filas.filter(l => (!t || _histTel(telDe(l)) === t) && (!e || l.estado === e)).length;
             return {
                 columnas: ['Número', 'ICCID', 'Telefonía', 'Estado', 'Desde', 'RC', 'Regional', 'Fuente'],
-                filas: filas.map(l => [_txt(l.numero), _txt(l.iccid), _histTel(l.telefonia), est(l.estado),
+                filas: filas.map(l => [_txt(l.numero), _txt(l.iccid), _histTel(telDe(l)), est(l.estado),
                     _histFecha(l.origen, l.estado_desde),
                     _txt(l.rc_codigo), _txt(reg(l)), HIST_ORIGEN[l.origen] || _txt(l.origen)]),
                 resumenes: [
@@ -376,7 +376,7 @@ const REPORTES = {
             let filas = await traerTodasLasFilas(() => window.clienteSupabase.rpc('cambios_lineas', { p_desde: desde, p_hasta: hasta }));
             const rcs = _listaTexto(f.rc);
             const reg = l => l.rc_codigo ? _deviceDeRC(l.rc_codigo)?.regional : '';
-            const pasaTel = l => _pasa(l.telefonia, f.telefonia);
+            const pasaTel = l => _pasa(telDe(l), f.telefonia);
             filas = filas.filter(l => _pasa(l.estado_nuevo, f.cambioHist) && pasaTel(l) &&
                 (!f.regional?.length || _pasa(reg(l), f.regional)) &&
                 (!rcs.length || rcs.some(x => _norm(l.rc_codigo).includes(x))) &&
@@ -384,12 +384,12 @@ const REPORTES = {
             // Activas al cierre de cada mes del período (filtro de telefonía aplicado)
             const fechas = _histFinesDeMes(desde, hasta);
             const res = (await _histResumen(fechas)).filter(pasaTel);
-            const tels = [...new Set(res.filter(r => r.activas).map(r => _histTel(r.telefonia)))].sort();
+            const tels = [...new Set(res.filter(r => r.activas).map(r => _histTel(telDe(r))))].sort();
             let ant = null;
             const evol = fechas.map(fe => {
                 const rs = res.filter(r => r.fecha === fe);
                 const tot = rs.reduce((s, r) => s + r.activas, 0);
-                const fila = [formatearFecha(fe), ...tels.map(t => rs.find(r => _histTel(r.telefonia) === t)?.activas || 0), tot,
+                const fila = [formatearFecha(fe), ...tels.map(t => rs.find(r => _histTel(telDe(r)) === t)?.activas || 0), tot,
                               ant === null ? '' : tot - ant];
                 ant = tot;
                 return fila;
@@ -398,13 +398,13 @@ const REPORTES = {
             return {
                 columnas: ['Fecha', 'Número', 'ICCID', 'Telefonía', 'RC', 'Regional', 'Antes', 'Después', 'Fuente', 'Por'],
                 filas: filas.map(l => [_histFecha(l.origen, l.fecha),
-                    _txt(l.numero), _txt(l.iccid), _histTel(l.telefonia), _txt(l.rc_codigo), _txt(reg(l)),
+                    _txt(l.numero), _txt(l.iccid), _histTel(telDe(l)), _txt(l.rc_codigo), _txt(reg(l)),
                     _histEst(l.estado_anterior), _histEst(l.estado_nuevo), HIST_ORIGEN[l.origen] || _txt(l.origen), _txt(l.usuario)]),
                 resumenes: [
                     { titulo: 'Activas al cierre de cada mes', columnas: ['Al día', ...tels, 'Total activas', 'Variación'],
                       numericas: tels.map((_, i) => i + 1).concat([tels.length + 1, tels.length + 2]), filas: evol },
                     _resumenPor('Por cambio', filas, cambio),
-                    _resumenPor('Por telefonía', filas, l => _histTel(l.telefonia)),
+                    _resumenPor('Por telefonía', filas, l => _histTel(telDe(l))),
                 ],
             };
         },

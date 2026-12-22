@@ -7,11 +7,12 @@
 //   {"accion":"ver"}                                       conexión guardada (sin la clave)
 //   {"accion":"guardar","url","usuario","cola_id","clave"} clave vacía = conservar la actual
 //   {"accion":"probar"}                                    inicia sesión y lista las colas
-//   {"accion":"item_prueba"}                               carga un ítem ficticio (operacion PRUEBA)
+//   {"accion":"item_prueba"}                               carga un ítem ficticio (accion PRUEBA)
 //   {"accion":"enviar","solicitud_id":12}                  carga la línea en la cola (una sola vez)
 //
-// Campos del ítem (todos texto): id, operacion (ACTIVAR / DESACTIVAR; PRUEBA = ignorar), iccid, iccid19,
-//   telefonia, rc, ticket, motivo
+// Campos del ítem (todos texto, con los nombres de la cola): solicitud_id, accion (ACTIVAR / DESACTIVAR;
+//   PRUEBA = ignorar), numero, iccid, telefonia, rc, motivo, solicitante, ticket, fecha
+// solicitud_id lleva el id de gestiones_lineas: es el que el bot devuelve como "id" a bot-lineas.
 // No usa secretos propios: la conexión está en la base (scripts/cola_control_room.sql).
 // Desplegar CON verificación de JWT.
 // ════════════════════════════════════════════════════════════════
@@ -101,8 +102,9 @@ async function itemPrueba() {
     if (!c) return { ok: false, error: 'Todavía no hay una conexión guardada' };
     if (!c.cola_id) return { ok: false, error: 'Falta elegir la cola' };
     const item = await cargarItem(c, {
-        id: '0', operacion: 'PRUEBA', iccid: '00000000000000000000', iccid19: '0000000000000000000',
-        telefonia: 'Tigo', rc: 'RC_PRUEBA', ticket: '0', motivo: 'Item de prueba, no procesar',
+        solicitud_id: '0', accion: 'PRUEBA', numero: 'M2M', iccid: '00000000000000000000',
+        telefonia: 'Tigo', rc: 'RC_PRUEBA', motivo: 'Item de prueba, no procesar',
+        solicitante: 'prueba', ticket: '0', fecha: new Date().toISOString(),
     });
     return { ok: true, item, cola: c.cola_id };
 }
@@ -136,9 +138,9 @@ async function enviar(solicitud: number) {
         if (!g.iccid) throw new Error('La línea no tiene ICCID');
         const t = (v: unknown) => String(v ?? '');
         const item = await cargarItem(c, {
-            id: t(g.id), operacion: t(g.accion), iccid: t(g.iccid), iccid19: t(g.iccid).slice(0, 19),
-            telefonia: t(g.telefonia), rc: t(g.rc), ticket: t(g.ticket),
-            motivo: t(g.motivo).replace(/["\\\s]+/g, ' ').trim(),
+            solicitud_id: t(g.id), accion: t(g.accion), numero: 'M2M', iccid: t(g.iccid),
+            telefonia: t(g.telefonia), rc: t(g.rc), motivo: t(g.motivo).replace(/["\\\s]+/g, ' ').trim(),
+            solicitante: t(g.solicitante), ticket: t(g.ticket), fecha: t(g.creado_en),
         });
         cambio = { cargado_en: new Date().toISOString(), workitem_id: item };
     } catch (e) {

@@ -51,7 +51,7 @@ async function consultarHistorico() {
     tabla.innerHTML = '';
     try {
         const fechas = comp && comp !== fecha ? [fecha, comp] : [fecha];
-        const filas = (await _histResumen(fechas)).filter(r => !tel || _norm(r.telefonia) === _norm(tel));
+        const filas = (await _histResumen(fechas)).filter(r => !tel || _norm(telDe(r)) === _norm(tel));
         const de = f => filas.filter(r => r.fecha === f);
         const suma = (rs, k) => rs.reduce((s, r) => s + (r[k] || 0), 0);
         const a = de(fecha), b = comp && comp !== fecha ? de(comp) : null;
@@ -108,7 +108,7 @@ async function _histCambios(desde, hasta, tel) {
     const info = document.getElementById('histCambiosInfo');
     t.innerHTML = '<tbody><tr><td class="panel-empty">Cargando…</td></tr></tbody>';
     const filas = desdeSig > hasta ? [] : (await _histRPC('cambios_lineas', { p_desde: desdeSig, p_hasta: hasta }))
-        .filter(r => !tel || _norm(r.telefonia) === _norm(tel));
+        .filter(r => !tel || _norm(telDe(r)) === _norm(tel));
     const cuenta = k => filas.filter(r => r.estado_nuevo === k).length;
     info.textContent = filas.length
         ? `${formatearNumero(filas.length)} cambio(s): ${cuenta('activa')} a activa, ${cuenta('inactiva')} a inactiva, ${esViewer() ? '' : `${cuenta('backup')} a backup, `}${cuenta('sin_activar')} a sin activar.` +
@@ -118,7 +118,7 @@ async function _histCambios(desde, hasta, tel) {
     t.innerHTML = filas.length ? `<thead><tr><th>Fecha</th><th>Número</th><th>ICCID</th><th>Telefonía</th><th>RC</th><th>Antes</th><th>Después</th><th>Origen</th><th>Por</th></tr></thead>
         <tbody>${ver.map(r => `<tr>
             <td>${_histFecha(r.origen, r.fecha)}</td>
-            <td>${escHtml(r.numero || '')}</td><td>${escHtml(r.iccid || '')}</td><td>${escHtml(_histTel(r.telefonia))}</td>
+            <td>${escHtml(r.numero || '')}</td><td>${escHtml(r.iccid || '')}</td><td>${escHtml(_histTel(telDe(r)))}</td>
             <td>${escHtml(r.rc_codigo || '')}</td>
             <td><span class="hist-est hist-est-${r.estado_anterior || 'nuevo'}">${_histEst(r.estado_anterior)}</span></td>
             <td><span class="hist-est hist-est-${r.estado_nuevo}">${_histEst(r.estado_nuevo)}</span></td>

@@ -90,7 +90,7 @@ function kpiConsumo() {
     const total = lineas.reduce((s, c) => s + (parseFloat(c.consumo_mb) || 0), 0);
     const desact = lineas.filter(c => estadoSimple(estadoConsDisplay(c)) === 'desactivado').length;
     const porTel = {};
-    lineas.forEach(c => { const t = c.telefonia || 'Sin dato'; porTel[t] = (porTel[t] || 0) + (parseFloat(c.consumo_mb) || 0); });
+    lineas.forEach(c => { const t = telDe(c) || 'Sin dato'; porTel[t] = (porTel[t] || 0) + (parseFloat(c.consumo_mb) || 0); });
     const top = _mayor(porTel);
     pintarTarjetas('kpiConsumo', 'paginacion-info-consumo', [
         { titulo: 'Total consumo', valor: _mb(total), tono: 'azul' },
@@ -105,7 +105,7 @@ function kpiInventario() {
     const filas = typeof filasInventario === 'function' ? filasInventario() : [];
     const cuenta = e => filas.filter(l => l.estado === e).length;
     const porTel = {};
-    filas.forEach(l => { const t = l.telefonia || 'Sin dato'; porTel[t] = (porTel[t] || 0) + 1; });
+    filas.forEach(l => { const t = telDe(l) || 'Sin dato'; porTel[t] = (porTel[t] || 0) + 1; });
     pintarTarjetas('kpiInventario', 'lineasInfo', [
         { separador: 'Por estado' },
         { titulo: 'Líneas', valor: formatearNumero(filas.length), tono: 'azul' },
@@ -434,7 +434,7 @@ function engancharCargasSesion() {
                 tipo: 'Línea',
                 ref: fila.numero || '',
                 iccid: fila.iccid || '',
-                telefonia: fila.telefonia,
+                telefonia: telDe(fila),
                 estado: ESTADO_HIST_LABEL[fila.estado] || fila.estado,
                 rc: fila.rc_codigo || '',
                 origen: _origenCarga,
@@ -466,7 +466,7 @@ function engancharCargasSesion() {
                 tipo: 'RC',
                 ref: datos.codigo,
                 iccid: datos.iccid1,
-                telefonia: typeof telefoniaDeIccid === 'function' ? telefoniaDeIccid(limpiarIccid(datos.iccid1)) : '',
+                telefonia: typeof telefoniaDeIccid === 'function' ? tipoTelefonia(telefoniaDeIccid(limpiarIccid(datos.iccid1)), datos.sim1, limpiarIccid(datos.iccid1)) : '',
                 estado: 'Activo',
                 rc: [datos.regional, datos.sim1 && `SIM 1: ${datos.sim1}`, datos.sim2 && `SIM 2: ${datos.sim2}`].filter(Boolean).join(' · '),
                 origen: 'Nuevo RC',
@@ -621,7 +621,7 @@ const TABLAS_INTERACTIVAS = {
     },
     inventario: {
         sel: '#subtab-inventario .panel-historial',
-        acc: [l => l.numero, l => l.iccid, l => l.telefonia, l => l.estado, l => etiquetaLinea(l),
+        acc: [l => l.numero, l => l.iccid, l => telDe(l), l => l.estado, l => etiquetaLinea(l),
               l => l.saldo_mb == null ? null : Number(l.saldo_mb),
               l => l.rc_codigo, l => l.creado_en, l => l.creado_por, null],
         rehacer: () => renderInventarioLineas(1),
@@ -1065,7 +1065,7 @@ async function kpiLineasActivas(force = false) {
         return pintarLineasActivas(_lineasActivasCache);
     if (!_lineasActivasPromesa) {
         const traer = t => traerTodasEnParalelo(o => window.clienteSupabase.from(t)
-            .select('telefonia,estado,backup,linea_inactiva', o?.head ? { count: 'exact', head: true } : undefined)
+            .select('telefonia,numero,iccid,estado,backup,linea_inactiva', o?.head ? { count: 'exact', head: true } : undefined)
             .neq('estado', 'desactivada').order('id', { ascending: true }))
             // Misma regla que las tarjetas del Inventario: ni desactivada, ni inactiva, ni backup
             .then(filas => filas.filter(l => estadoOperativoLinea(l) === 'activo'));
@@ -1073,7 +1073,7 @@ async function kpiLineasActivas(force = false) {
             .then(activas => {
                 const porTel = {};
                 activas.forEach(f => {
-                    const k = Object.keys(TEL_MARCA).find(x => x.toLowerCase() === String(f.telefonia || '').trim().toLowerCase()) || 'Desconocida';
+                    const k = Object.keys(TEL_MARCA).find(x => x.toLowerCase() === String(telDe(f) || '').trim().toLowerCase()) || 'Desconocida';
                     porTel[k] = (porTel[k] || 0) + 1;
                 });
                 _lineasActivasCache = { total: activas.length, porTel };

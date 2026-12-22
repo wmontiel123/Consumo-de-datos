@@ -8,6 +8,7 @@
 --                          backup, el estado anterior va vacío ("No figuraba")
 -- El admin ve todo igual que antes. La tabla lineas_historico sigue siendo solo admin.
 --
+-- resumen_lineas_fechas usa tipo_telefonia(): correr antes scripts/tigo_m2m.sql.
 -- Ejecutar TODO junto en el SQL Editor de Supabase (se puede repetir).
 -- ════════════════════════════════════════════════════════════════
 
@@ -52,7 +53,7 @@ security definer
 set search_path = public
 as $$
     select f.fecha,
-           coalesce(nullif(trim(h.telefonia), ''), 'Sin telefonía'),
+           coalesce(nullif(trim(tipo_telefonia(h.telefonia, h.numero, h.iccid)), ''), 'Sin telefonía'),
            count(*) filter (where h.estado = 'activa')::int,
            count(*) filter (where h.estado = 'inactiva')::int,
            count(*) filter (where h.estado = 'backup')::int,

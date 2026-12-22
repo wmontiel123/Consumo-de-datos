@@ -73,7 +73,8 @@ begin
     end if;
     v_num   := coalesce(v_num, nullif(trim(l.numero), ''));
     v_iccid := coalesce(nullif(l.iccid, ''), v_iccid);
-    v_m2m   := lower(coalesce(v_num, '')) = 'm2m' or (l.telefonia = 'Tigo' and v_num is null);
+    v_m2m   := lower(coalesce(v_num, '')) = 'm2m'
+               or tipo_telefonia(l.telefonia, v_num, v_iccid) = 'Tigo M2M';   -- scripts/tigo_m2m.sql
 
     insert into gestiones_lineas (solicitud_id, canal, accion, numero, iccid, telefonia, rc, motivo, solicitante, ticket)
     values (new.id,
