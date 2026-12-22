@@ -415,7 +415,10 @@ function aplicarRol() {
 
     // Altas de RC y líneas, inventario e historial de activaciones: solo admin
     document.getElementById('tabBtnAltas').style.display = 'none';
-    document.getElementById('tabBtnInventario').style.display = 'none';
+
+    // Inventario: un viewer solo ve el Histórico (sin backup: la base no se lo devuelve)
+    document.querySelector('#tab-inventario .subtabs').style.display = 'none';
+    document.getElementById('tabBtnInventario').lastChild.textContent = ' Histórico de líneas ';
     document.getElementById('tabBtnActivaciones').style.display = 'none';
 
     // Actualizar labels de las tarjetas de estadísticas
@@ -1906,7 +1909,7 @@ function cambiarTab(tab) {
         inventario:   ['tab-inventario',   'tabBtnInventario'],
     };
     // Pestañas solo para admin: un viewer vuelve a Consumo
-    if (esViewer() && ['activaciones', 'altas', 'inventario'].includes(tab)) tab = 'consumo';
+    if (esViewer() && ['activaciones', 'altas'].includes(tab)) tab = 'consumo';
     Object.entries(tabs).forEach(([nombre, [div, btn]]) => {
         document.getElementById(div).style.display = nombre === tab ? 'block' : 'none';
         document.getElementById(btn).classList.toggle('tab-activo', nombre === tab);
@@ -1919,6 +1922,8 @@ function cambiarTab(tab) {
         cargarHistorialSIMLista();
     } else if (tab === 'activaciones') {
         cargarActivaciones();
+    } else if (tab === 'inventario' && esViewer()) {
+        verSubInventario('historico');
     } else if (tab === 'altas' || tab === 'inventario') {
         prepararAltas();
     } else {

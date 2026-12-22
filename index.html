@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Consulta de Consumo de Datos</title>
-    <link rel="stylesheet" href="styles.css?v=20261221c">
+    <link rel="stylesheet" href="styles.css?v=20261222a">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
     <style>
         .btn-ayuda {
@@ -483,7 +483,7 @@
             </div>
             </div><!-- /subtab-inventario -->
 
-            <!-- Histórico: líneas activas / inactivas / backup en cualquier fecha (solo admin) -->
+            <!-- Histórico: líneas activas / inactivas en cualquier fecha (el viewer lo ve sin backup) -->
             <div id="subtab-historico" hidden>
                 <div class="filters hist-filtros">
                     <div class="hist-cab">
@@ -504,8 +504,8 @@
                         </label>
                         <button onclick="consultarHistorico()">Consultar</button>
                     </div>
-                    <p class="hist-nota">Hasta el 20/11/2026 sale de los reportes diarios de consumo (Tigo y Personal desde junio, Claro desde el 07/08/2026);
-                        desde el 21/11/2026, del inventario, con cada cambio que se carga (a mano o automático). VOX figura desde el 06/11/2026.</p>
+                    <p class="hist-nota">De enero a octubre de 2026 sale del reporte mensual de SIM activas; del 1 al 20/11/2026, de los reportes diarios de consumo;
+                        desde el 21/11/2026, del inventario, con cada cambio que se carga (a mano o automático).</p>
                 </div>
 
                 <div class="hist-tarjetas" id="histTarjetas"></div>
@@ -1261,9 +1261,9 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261221c"></script>
-    <script src="exportar.js?v=20261221c"></script>
-    <script src="ui-mejoras.js?v=20261221c"></script>
-    <script src="historico.js?v=20261221c"></script>
+    <script src="app.js?v=20261222a"></script>
+    <script src="exportar.js?v=20261222a"></script>
+    <script src="ui-mejoras.js?v=20261222a"></script>
+    <script src="historico.js?v=20261222a"></script>
 </body>
 </html>

@@ -2577,3 +2577,6 @@ th.th-filtrada { background: #e2e5f3; }
     .btn-pwd { right: 88px; }
     #btnNotif { right: 124px; }
 }
+
+/* Histórico para un viewer: tres tarjetas (sin Backup) */
+@media (min-width: 1001px) { .hist-tarjetas.sin-backup { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

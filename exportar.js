@@ -80,8 +80,8 @@ const FILTROS = {
     fechas:     { tipo: 'fechas', titulo: 'Período' },
     fechasAct:  { tipo: 'fechas', titulo: 'Fecha de activación' },
     fechaCorte: { tipo: 'fecha', titulo: 'Al día (vacío = hoy)', etiqueta: 'Al día' },
-    estadoHist: { tipo: 'multi', titulo: 'Estado a esa fecha', opciones: () => [['activa', 'Activa'], ['inactiva', 'Inactiva'], ['backup', 'Backup'], ['sin_activar', 'Sin activar']] },
-    cambioHist: { tipo: 'multi', titulo: 'Tipo de cambio', opciones: () => [['activa', 'Pasó a activa'], ['inactiva', 'Pasó a inactiva'], ['backup', 'Pasó a backup'], ['sin_activar', 'Pasó a sin activar']] },
+    estadoHist: { tipo: 'multi', titulo: 'Estado a esa fecha', opciones: () => [['activa', 'Activa'], ['inactiva', 'Inactiva'], ['backup', 'Backup'], ['sin_activar', 'Sin activar']].filter(([k]) => k !== 'backup' || !esViewer()) },
+    cambioHist: { tipo: 'multi', titulo: 'Tipo de cambio', opciones: () => [['activa', 'Pasó a activa'], ['inactiva', 'Pasó a inactiva'], ['backup', 'Pasó a backup'], ['sin_activar', 'Pasó a sin activar']].filter(([k]) => k !== 'backup' || !esViewer()) },
     automaticas:{ tipo: 'check', titulo: 'Incluir altas automáticas (sistema)' },
 };
 
@@ -336,8 +336,7 @@ const REPORTES = {
     // Inventario → Histórico (tabla lineas_historico)
     lineasAlDia: {
         titulo: 'Líneas a una fecha (histórico)',
-        descripcion: 'Cada línea con su estado (activa, inactiva o backup) al final del día elegido.',
-        soloAdmin: true,
+        descripcion: 'Cada línea con su estado al final del día elegido.',
         filtros: ['fechaCorte', 'estadoHist', 'telefonia', 'regional', 'rc', 'buscar'],
         async obtener(f) {
             const fecha = f.fechaCorte || _hoy();
@@ -349,17 +348,19 @@ const REPORTES = {
                 (!rcs.length || rcs.some(x => _norm(l.rc_codigo).includes(x))) &&
                 _contiene(f.buscar, l.numero, l.iccid, l.rc_codigo));
             const est = e => HIST_ESTADOS[e] || e;
+            const estados = ['activa', 'inactiva', 'backup', 'sin_activar'].filter(e => e !== 'backup' || !esViewer());
+            const titEst = { activa: 'Activas', inactiva: 'Inactivas', backup: 'Backup', sin_activar: 'Sin activar' };
             const tels = [...new Set(filas.map(l => _histTel(l.telefonia)))].sort();
             const cuenta = (t, e) => filas.filter(l => (!t || _histTel(l.telefonia) === t) && (!e || l.estado === e)).length;
             return {
                 columnas: ['Número', 'ICCID', 'Telefonía', 'Estado', 'Desde', 'RC', 'Regional', 'Fuente'],
                 filas: filas.map(l => [_txt(l.numero), _txt(l.iccid), _histTel(l.telefonia), est(l.estado),
-                    l.origen === 'reporte' ? formatearFecha(l.estado_desde) : formatearFechaHora(l.estado_desde),
+                    _histFecha(l.origen, l.estado_desde),
                     _txt(l.rc_codigo), _txt(reg(l)), HIST_ORIGEN[l.origen] || _txt(l.origen)]),
                 resumenes: [
-                    { titulo: `Al ${formatearFecha(fecha)}`, columnas: ['Telefonía', 'Activas', 'Inactivas', 'Backup', 'Sin activar', 'Total'], numericas: [1, 2, 3, 4, 5],
-                      filas: [...tels.map(t => [t, cuenta(t, 'activa'), cuenta(t, 'inactiva'), cuenta(t, 'backup'), cuenta(t, 'sin_activar'), cuenta(t)]),
-                              ['TOTAL', cuenta(null, 'activa'), cuenta(null, 'inactiva'), cuenta(null, 'backup'), cuenta(null, 'sin_activar'), cuenta()]] },
+                    { titulo: `Al ${formatearFecha(fecha)}`, columnas: ['Telefonía', ...estados.map(e => titEst[e]), 'Total'], numericas: [...estados, ''].map((_, i) => i + 1),
+                      filas: [...tels.map(t => [t, ...estados.map(e => cuenta(t, e)), cuenta(t)]),
+                              ['TOTAL', ...estados.map(e => cuenta(null, e)), cuenta()]] },
                     _resumenPor('Por regional (activas)', filas.filter(l => l.estado === 'activa'), reg),
                 ],
             };
@@ -369,7 +370,6 @@ const REPORTES = {
     cambiosLineas: {
         titulo: 'Altas y bajas entre fechas (histórico)',
         descripcion: 'Líneas que cambiaron de estado en el período, y las activas al cierre de cada mes.',
-        soloAdmin: true,
         filtros: ['fechas', 'cambioHist', 'telefonia', 'regional', 'rc', 'buscar'],
         async obtener(f) {
             const desde = f.desde || HIST_INICIO, hasta = f.hasta || _hoy();
@@ -397,7 +397,7 @@ const REPORTES = {
             const cambio = l => `${_histEst(l.estado_anterior)} → ${_histEst(l.estado_nuevo)}`;
             return {
                 columnas: ['Fecha', 'Número', 'ICCID', 'Telefonía', 'RC', 'Regional', 'Antes', 'Después', 'Fuente', 'Por'],
-                filas: filas.map(l => [l.origen === 'reporte' ? formatearFecha(l.fecha) : formatearFechaHora(l.fecha),
+                filas: filas.map(l => [_histFecha(l.origen, l.fecha),
                     _txt(l.numero), _txt(l.iccid), _histTel(l.telefonia), _txt(l.rc_codigo), _txt(reg(l)),
                     _histEst(l.estado_anterior), _histEst(l.estado_nuevo), HIST_ORIGEN[l.origen] || _txt(l.origen), _txt(l.usuario)]),
                 resumenes: [
