@@ -7,9 +7,10 @@
 //   {"accion":"ver"}                                       conexión guardada (sin la clave)
 //   {"accion":"guardar","url","usuario","cola_id","clave"} clave vacía = conservar la actual
 //   {"accion":"probar"}                                    inicia sesión y lista las colas
+//   {"accion":"item_prueba"}                               carga un ítem ficticio (operacion PRUEBA)
 //   {"accion":"enviar","solicitud_id":12}                  carga la línea en la cola (una sola vez)
 //
-// Campos del ítem (todos texto): id, operacion (ACTIVAR / DESACTIVAR), iccid, iccid19,
+// Campos del ítem (todos texto): id, operacion (ACTIVAR / DESACTIVAR; PRUEBA = ignorar), iccid, iccid19,
 //   telefonia, rc, ticket, motivo
 // No usa secretos propios: la conexión está en la base (scripts/cola_control_room.sql).
 // Desplegar CON verificación de JWT.
@@ -87,6 +88,25 @@ async function probar() {
     return { ok: true, colas };
 }
 
+async function cargarItem(c: Config, campos: Record<string, string>): Promise<string | null> {
+    const token = await iniciarSesion(c);
+    const d = await pedirCola(c, token, 'Carga en la cola', `/${c.cola_id}/workitems`, { workItems: [{ json: campos }] });
+    const item = ((d.list ?? d.workItems ?? []) as Record<string, unknown>[])[0];
+    return item?.id ? String(item.id) : null;
+}
+
+// Datos ficticios: no corresponde a ninguna solicitud ni línea
+async function itemPrueba() {
+    const c = await leerConfig();
+    if (!c) return { ok: false, error: 'Todavía no hay una conexión guardada' };
+    if (!c.cola_id) return { ok: false, error: 'Falta elegir la cola' };
+    const item = await cargarItem(c, {
+        id: '0', operacion: 'PRUEBA', iccid: '00000000000000000000', iccid19: '0000000000000000000',
+        telefonia: 'Tigo', rc: 'RC_PRUEBA', ticket: '0', motivo: 'Item de prueba, no procesar',
+    });
+    return { ok: true, item, cola: c.cola_id };
+}
+
 // ── Carga de una gestión ──────────────────────────────────────────
 async function enviar(solicitud: number) {
     const { data: g, error } = await db.from('gestiones_lineas').select('*').eq('solicitud_id', solicitud).maybeSingle();
@@ -114,15 +134,13 @@ async function enviar(solicitud: number) {
         if (!c) throw new Error('Falta cargar la conexión en "Conexión con el bot"');
         if (!c.cola_id) throw new Error('Falta elegir la cola en "Conexión con el bot"');
         if (!g.iccid) throw new Error('La línea no tiene ICCID');
-        const token = await iniciarSesion(c);
         const t = (v: unknown) => String(v ?? '');
-        const d = await pedirCola(c, token, 'Carga en la cola', `/${c.cola_id}/workitems`, { workItems: [{ json: {
+        const item = await cargarItem(c, {
             id: t(g.id), operacion: t(g.accion), iccid: t(g.iccid), iccid19: t(g.iccid).slice(0, 19),
             telefonia: t(g.telefonia), rc: t(g.rc), ticket: t(g.ticket),
             motivo: t(g.motivo).replace(/["\\\s]+/g, ' ').trim(),
-        } }] });
-        const item = ((d.list ?? d.workItems ?? []) as Record<string, unknown>[])[0];
-        cambio = { cargado_en: new Date().toISOString(), workitem_id: item?.id ? String(item.id) : null };
+        });
+        cambio = { cargado_en: new Date().toISOString(), workitem_id: item };
     } catch (e) {
         falla = (e as Error).message.slice(0, 450);
         if (/^Carga en la cola: sin respuesta/.test(falla)) falla += '. Puede haber quedado cargada: revisá la cola antes de reintentar.';
@@ -177,6 +195,7 @@ Deno.serve(async (req) => {
             }
             case 'guardar': return json(200, await guardar(b, perfil.usuario));
             case 'probar':  return json(200, await probar());
+            case 'item_prueba': return json(200, await itemPrueba());
             case 'enviar': {
                 const s = Number(b.solicitud_id);
                 if (!Number.isSafeInteger(s) || s <= 0) return json(400, { error: 'Solicitud inválida' });

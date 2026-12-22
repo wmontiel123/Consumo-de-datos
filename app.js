@@ -4885,6 +4885,18 @@ async function guardarConexionBot(ev) {
     } finally { btn.disabled = false; }
 }
 
+// Carga en la cola guardada un ítem ficticio (operacion PRUEBA): no toca líneas ni manda mails
+async function cargarItemPrueba(btn) {
+    btn.disabled = true;
+    _estadoConexionBot('Cargando el ítem de prueba…');
+    try {
+        const r = await _colaControlRoom({ accion: 'item_prueba' });
+        _estadoConexionBot(`✓ Ítem de prueba cargado en la cola ${r.cola}${r.item ? ` (ítem ${r.item})` : ''}. Buscalo en el Control Room.`);
+    } catch (e) {
+        _estadoConexionBot('No se pudo cargar el ítem: ' + e.message, true);
+    } finally { btn.disabled = false; }
+}
+
 // ── Mails por telefonía (solo admin): a quién se le escribe para cada una ──
 const TELEFONIAS_MAIL = ['Claro', 'Personal', 'Tigo', 'VOX'];
 let mailsTelefonia = new Map();
